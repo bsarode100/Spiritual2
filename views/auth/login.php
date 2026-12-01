@@ -15,10 +15,16 @@
             <a href="/forgot-password" style="font-weight:400; font-size:.88rem;">Forgot password?</a>
         </label>
         <input type="password" name="password" id="login-password" required>
-        <label class="show-password-label">
-            <input type="checkbox" class="show-password-checkbox" data-target="login-password">
-            <span>Show password</span>
-        </label>
+        <div class="auth-login-helpers">
+            <label class="show-password-label">
+                <input type="checkbox" name="remember" value="1" checked>
+                <span>Keep me signed in (30 days)</span>
+            </label>
+            <label class="show-password-label">
+                <input type="checkbox" class="show-password-checkbox" data-target="login-password">
+                <span>Show password</span>
+            </label>
+        </div>
     </div>
     <button class="btn btn-primary btn-block btn-lg">Sign In</button>
     <p style="margin-top: 1rem; font-size: .88rem; color: var(--c-ink-soft); line-height: 1.55; text-align: center;">

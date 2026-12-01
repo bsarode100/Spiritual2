@@ -930,7 +930,8 @@ $r->post('/login', function () {
         flash('error', 'Your account is blocked. Please contact support.');
         redirect('/login');
     }
-    Auth::login((int)$u['id']);
+    $remember = !empty($_POST['remember']);
+    Auth::login((int)$u['id'], $remember);
     redirect($u['role'] === 'admin' ? '/admin' : '/dashboard');
 });
 
@@ -1122,7 +1123,7 @@ $r->post('/verify-signup-otp', function () {
     ]);
 
     clear_signup_otp_session();
-    Auth::login($uid);
+    Auth::login($uid, true);
     flash('success', 'Account verified! Complete your profile to discover compatible seekers.');
     redirect('/onboarding');
 });
@@ -1309,6 +1310,13 @@ $r->post('/logout', function () {
 });
 // also allow GET for convenience
 $r->get('/logout', function () { Auth::logout(); redirect('/'); });
+
+$r->post('/logout-all', function () {
+    Auth::require();
+    Auth::revokeAllRememberTokens(Auth::id());
+    Auth::logout();
+    redirect('/login');
+});
 
 // ------------------- FORGOT / RESET PASSWORD (Email OTP) -------------------
 $r->get('/forgot-password', function () {
@@ -1649,6 +1657,7 @@ $r->post('/reset-password', function () {
 
     $uid = (int) $_SESSION['reset_authorized_user_id'];
     DB::update('users', ['password_hash' => password_hash($pass, PASSWORD_BCRYPT)], ['id' => $uid]);
+    Auth::revokeAllRememberTokens($uid);
     unset($_SESSION['reset_authorized_user_id'], $_SESSION['reset_authorized_until'], $_SESSION['otp_last_sent']);
 
     flash('success', 'Password updated. Please sign in with your new password.');
@@ -2584,6 +2593,7 @@ $r->post('/settings', function () {
     DB::update('users', $data, ['id' => Auth::id()]);
     if (!empty($_POST['new_password']) && password_verify($_POST['current_password'] ?? '', $u['password_hash'])) {
         DB::update('users', ['password_hash' => password_hash($_POST['new_password'], PASSWORD_BCRYPT)], ['id' => Auth::id()]);
+        Auth::revokeAllRememberTokens(Auth::id());
         flash('success','Password updated.');
     } else {
         flash('success','Account updated.');

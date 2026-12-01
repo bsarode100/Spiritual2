@@ -214,8 +214,14 @@ $canIncognito = plan_can($plan, 'incognito');
     <div class="admin-card mt-4" style="display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap;">
         <div>
             <h4 style="margin: 0 0 4px 0; color: var(--c-ink);">Sign Out of Your Account</h4>
-            <small style="color: var(--c-muted);">You can sign back in anytime with your email and password.</small>
+            <small style="color: var(--c-muted);">Sign out on this device, or revoke "Keep me signed in" across all devices.</small>
         </div>
-        <a href="/logout" class="btn btn-outline" style="color: var(--c-rose); border-color: rgba(212, 91, 122, 0.4); font-weight: 600;">🚪 Sign Out</a>
+        <div class="flex gap-1" style="flex-wrap: wrap;">
+            <form method="post" action="/logout-all" style="margin: 0;" onsubmit="return confirm('Sign out from all browsers and devices?')">
+                <?= csrf_field() ?>
+                <button type="submit" class="btn btn-ghost" style="color: var(--c-muted);">Sign Out All Devices</button>
+            </form>
+            <a href="/logout" class="btn btn-outline" style="color: var(--c-rose); border-color: rgba(212, 91, 122, 0.4); font-weight: 600;">🚪 Sign Out</a>
+        </div>
     </div>
 </div></section>

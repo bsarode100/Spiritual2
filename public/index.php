@@ -2,6 +2,7 @@
 // Front controller for SpiritualShaadi
 declare(strict_types=1);
 
+@ini_set('session.gc_maxlifetime', '86400');
 session_start();
 
 require __DIR__ . '/../app/env.php';
@@ -224,6 +225,22 @@ try {
         KEY `blocked_target_idx` (`blocked_user_id`),
         CONSTRAINT `blocked_user_fk`   FOREIGN KEY (`user_id`)         REFERENCES `users` (`id`) ON DELETE CASCADE,
         CONSTRAINT `blocked_target_fk` FOREIGN KEY (`blocked_user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    // Persistent "Keep me signed in" split tokens (selector + hashed validator).
+    DB::pdo()->exec("CREATE TABLE IF NOT EXISTS `remember_tokens` (
+        `id`           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+        `user_id`      BIGINT UNSIGNED NOT NULL,
+        `selector`     CHAR(24) NOT NULL,
+        `token_hash`   CHAR(64) NOT NULL,
+        `expires_at`   DATETIME NOT NULL,
+        `last_used_at` DATETIME DEFAULT NULL,
+        `created_at`   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (`id`),
+        UNIQUE KEY `remember_selector_unique` (`selector`),
+        KEY `remember_user_idx` (`user_id`),
+        KEY `remember_expires_idx` (`expires_at`),
+        CONSTRAINT `remember_user_fk` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
     // Member-flagged profiles — admin queue for trust/safety.
@@ -660,6 +677,7 @@ try {
 
 } catch (Throwable $e) { /* harmless on first install */ }
 
+Auth::resumeFromRememberCookie();
 csrf_check();
 
 $r = new Router();

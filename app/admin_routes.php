@@ -60,6 +60,9 @@ $r->post('/admin/users/{id}/toggle', $admin(function ($a) {
     if ($u) {
         $new = $u['status'] === 'blocked' ? 'active' : 'blocked';
         DB::update('users', ['status' => $new], ['id' => $a['id']]);
+        if ($new === 'blocked') {
+            Auth::revokeAllRememberTokens((int)$a['id']);
+        }
         flash('success', "User marked $new.");
     }
     redirect('/admin/users');
@@ -915,6 +918,7 @@ $r->post('/admin/profile', $admin(function () {
     DB::update('users', $data, ['id' => Auth::id()]);
     if (!empty($_POST['new_password']) && password_verify($_POST['current_password'] ?? '', $u['password_hash'])) {
         DB::update('users', ['password_hash' => password_hash($_POST['new_password'], PASSWORD_BCRYPT)], ['id' => Auth::id()]);
+        Auth::revokeAllRememberTokens(Auth::id());
         flash('success','Password updated.');
     } else {
         flash('success','Profile updated.');

@@ -2244,18 +2244,34 @@ select.glass-control {
     border-color: var(--c-saffron);
 }
 
+.auth-login-helpers {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1rem;
+    flex-wrap: wrap;
+    margin-top: 0.5rem;
+}
+.auth-login-helpers .show-password-label {
+    margin-top: 0;
+}
 .show-password-label {
     display: inline-flex !important;
     align-items: center !important;
     gap: 0.45rem;
-    font-size: 0.84rem;
+    font-size: 0.88rem;
     color: var(--c-ink-soft);
     cursor: pointer;
     margin-top: 0.35rem;
+    min-height: 36px;
     user-select: none;
 }
 .show-password-label input[type="checkbox"] {
-    accent-color: var(--c-saffron);
+    accent-color: var(--c-rose);
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    cursor: pointer;
 }
 
 .flash {
