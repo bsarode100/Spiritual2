@@ -699,9 +699,13 @@ p {
     .mobile-signout-link {
         color: var(--c-rose) !important;
         font-weight: 600 !important;
+        background: var(--c-blush-soft);
+        border: 1px solid rgba(212, 91, 122, 0.24);
+        justify-content: center !important;
+        margin-top: 0.25rem;
     }
     .mobile-signout-link:hover {
-        background: rgba(212, 91, 122, 0.1) !important;
+        background: rgba(212, 91, 122, 0.14) !important;
     }
 }
 
@@ -5765,8 +5769,14 @@ h2 em[style*="var(--c-saffron)"],
         padding: 0.35rem 0.75rem;
     }
     .nav-links.open {
-        padding: 1.1rem 1rem 2.25rem;
-        max-height: calc(100dvh - 60px);
+        padding: 1rem 1rem 2rem;
+        max-height: calc(100dvh - 140px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+        overscroll-behavior: contain;
+        -webkit-overflow-scrolling: touch;
+    }
+    body.is-native-app .nav-links.open,
+    body.is-chat-page .nav-links.open {
+        max-height: calc(100dvh - 76px - env(safe-area-inset-top, 0px));
     }
     .nav-links.open a {
         font-size: 1rem;
@@ -6361,9 +6371,10 @@ h2 em[style*="var(--c-saffron)"],
 }
 .privacy-group-title {
     display: block;
-    font-weight: 700;
-    font-size: 1rem;
-    color: var(--c-plum);
+    font-family: var(--f-body);
+    font-weight: 600;
+    font-size: 0.96rem;
+    color: var(--c-ink);
     margin-bottom: 0.75rem;
 }
 .privacy-radio-list {

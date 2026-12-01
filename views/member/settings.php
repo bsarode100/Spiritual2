@@ -43,11 +43,8 @@ $canIncognito = plan_can($plan, 'incognito');
 
     <!-- PRIVACY & VISIBILITY CONTROLS (Free safety controls + plan-aligned perks) -->
     <form method="post" action="/settings/privacy" class="admin-card mb-4" id="privacy">
-        <div class="flex-between mb-2" style="gap: 0.75rem;">
-            <div>
-                <span class="eyebrow">Safety &amp; Control</span>
-                <h3 style="margin: 0;">Privacy &amp; Visibility</h3>
-            </div>
+        <div class="flex-between mb-1" style="gap: 0.75rem;">
+            <h3 style="margin: 0;">Privacy &amp; Visibility</h3>
             <span class="pill green">Free Safety Controls</span>
         </div>
         <p style="color: var(--c-muted); font-size: 0.94rem; margin-bottom: 1.4rem;">
@@ -213,8 +210,8 @@ $canIncognito = plan_can($plan, 'incognito');
 
     <div class="admin-card mt-4" style="display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap;">
         <div>
-            <h4 style="margin: 0 0 4px 0; color: var(--c-ink);">Sign Out of Your Account</h4>
-            <small style="color: var(--c-muted);">Sign out on this device, or revoke "Keep me signed in" across all devices.</small>
+            <h3 style="margin: 0 0 0.25rem 0;">Sign Out of Your Account</h3>
+            <small style="color: var(--c-muted);">Sign out on this device, or revoke "Stay signed in" across all devices.</small>
         </div>
         <div class="flex gap-1" style="flex-wrap: wrap;">
             <form method="post" action="/logout-all" style="margin: 0;" onsubmit="return confirm('Sign out from all browsers and devices?')">

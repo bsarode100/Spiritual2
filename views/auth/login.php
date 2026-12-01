@@ -18,7 +18,7 @@
         <div class="auth-login-helpers">
             <label class="show-password-label">
                 <input type="checkbox" name="remember" value="1" checked>
-                <span>Keep me signed in (30 days)</span>
+                <span>Stay signed in</span>
             </label>
             <label class="show-password-label">
                 <input type="checkbox" class="show-password-checkbox" data-target="login-password">
