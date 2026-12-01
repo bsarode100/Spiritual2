@@ -15,7 +15,10 @@ $cls = fn(string $key) => isset($missing[$key]) ? 'field field-error' : 'field';
             <span class="eyebrow">Your profile</span>
             <h1 style="margin: 0;">Edit your bio-data</h1>
         </div>
-        <a href="/dashboard" class="btn btn-ghost btn-sm">← Dashboard</a>
+        <div class="flex gap-1" style="flex-wrap: wrap;">
+            <a href="/settings#privacy" class="btn btn-ghost btn-sm">🔒 Privacy Settings</a>
+            <a href="/dashboard" class="btn btn-ghost btn-sm">← Dashboard</a>
+        </div>
     </div>
 
     <?php if ($missing): ?>

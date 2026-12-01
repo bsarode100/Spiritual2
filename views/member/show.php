@@ -1,6 +1,10 @@
 <?php
-/** @var array $u, $sp, $photos, $viewerPlan; @var array|null $interest; @var bool $shortlisted, $canMessage, $isComplete, $contactUnlocked, $targetFeatured, $targetBoosted; @var int|null $contactsLeft; @var string|null $targetBadge; @var int|null $prevId, $nextId */
+/** @var array $u, $sp, $photos, $viewerPlan, $contactPermission; @var array|null $interest; @var bool $shortlisted, $canMessage, $isComplete, $contactUnlocked, $targetFeatured, $targetBoosted; @var int|null $contactsLeft; @var int $lockedPhotoCount, $prevId, $nextId; @var string|null $targetBadge; @var string $displayName */
 $age = age_from_dob($u['dob']);
+$viewerId = Auth::id();
+$displayName = $displayName ?? display_member_name($u, $viewerId, (int)$u['id']);
+$lockedPhotoCount = $lockedPhotoCount ?? 0;
+$contactPermission = $contactPermission ?? can_unlock_member_contact($viewerId, $u, $interest ?? null);
 $canUnlockContact = plan_can($viewerPlan, 'view_contacts') && ($contactsLeft === null || $contactsLeft > 0);
 ?>
 <section class="section-tight member-profile-section" data-prev-url="<?= !empty($prevId) ? '/member/' . (int)$prevId : '' ?>" data-next-url="<?= !empty($nextId) ? '/member/' . (int)$nextId : '' ?>">
@@ -53,17 +57,40 @@ $canUnlockContact = plan_can($viewerPlan, 'view_contacts') && ($contactsLeft ===
     <?php endif; ?>
 
     <div class="profile-hero">
-<?php if ($photos):
-        $primary = array_filter($photos, fn($p) => $p['is_primary']);
-        $primary = $primary ? array_values($primary)[0] : $photos[0]; ?>
-        <img src="<?= e(upload_url($primary['path'])) ?>" alt="">
-    <?php else: ?>
-        <img src="<?= e(avatar_url(['id' => $u['id'], 'name' => $u['name']])) ?>" alt="">
-    <?php endif; ?>
+        <div class="profile-hero-media">
+            <?php if ($photos):
+                $primary = array_filter($photos, fn($p) => $p['is_primary']);
+                $primary = $primary ? array_values($primary)[0] : $photos[0];
+                $primaryUrl = $primary['view_url'] ?? member_photo_url($primary, $viewerId, $u); ?>
+                <img src="<?= e($primaryUrl) ?>" alt="<?= e($displayName) ?>" id="profileMainPhoto">
+                <?php if (count($photos) > 1): ?>
+                    <div class="profile-thumb-strip">
+                        <?php foreach ($photos as $ph):
+                            $phUrl = $ph['view_url'] ?? member_photo_url($ph, $viewerId, $u);
+                            if (!$phUrl) continue; ?>
+                            <button type="button" class="profile-thumb-btn" onclick="var m=document.getElementById('profileMainPhoto');if(m)m.src='<?= e($phUrl) ?>';" aria-label="View photo">
+                                <img src="<?= e($phUrl) ?>" alt="">
+                            </button>
+                        <?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
+            <?php elseif ($lockedPhotoCount > 0): ?>
+                <div class="profile-hero-locked">
+                    <div class="lock-icon">🔒</div>
+                    <strong>Photos Protected</strong>
+                    <span>Visible once interest is accepted</span>
+                </div>
+            <?php else: ?>
+                <img src="<?= e(avatar_url(['id' => $u['id'], 'name' => $displayName, 'hide_last_name' => $u['hide_last_name'] ?? 0])) ?>" alt="<?= e($displayName) ?>">
+            <?php endif; ?>
+            <?php if ($photos && $lockedPhotoCount > 0): ?>
+                <div class="profile-locked-note">🔒 <?= (int)$lockedPhotoCount ?> more photo<?= $lockedPhotoCount > 1 ? 's' : '' ?> visible to accepted matches</div>
+            <?php endif; ?>
+        </div>
 
         <div>
             <div class="name-row">
-                <h1><?= e($u['name']) ?></h1>
+                <h1><?= e($displayName) ?></h1>
                 <span class="age"><?= $age ? ($age . ' years') : '' ?></span>
             </div>
             <p style="color: var(--c-ink-soft); font-size: 1.05rem;">
@@ -114,6 +141,10 @@ $canUnlockContact = plan_can($viewerPlan, 'view_contacts') && ($contactsLeft ===
                 <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('reportProfileModal').style.display='flex';" title="Report profile or child safety concern" style="color: var(--c-muted); margin-left: 0.25rem;">
                     🚩 Report
                 </button>
+                <form method="post" action="/member/<?= (int)$u['id'] ?>/block" style="display:inline;" onsubmit="return confirm(<?= e(json_encode('Block ' . $displayName . '? They will no longer see your profile or contact you.')) ?>)">
+                    <?= csrf_field() ?>
+                    <button type="submit" class="btn btn-ghost btn-sm" title="Block this member" style="color: var(--c-muted);">🚫 Block</button>
+                </form>
             </div>
         </div>
     </div>
@@ -121,12 +152,26 @@ $canUnlockContact = plan_can($viewerPlan, 'view_contacts') && ($contactsLeft ===
     <div class="info-grid mb-4">
         <div class="info-card">
             <h3>Contact Details</h3>
-            <?php if ($contactUnlocked): ?>
-                <div class="info-row"><span class="k">Phone</span><span class="v"><?= e($u['phone'] ?: '-') ?></span></div>
-                <div class="info-row"><span class="k">Email</span><span class="v"><?= e($u['email'] ?: '-') ?></span></div>
+            <?php if (!$contactPermission['allowed']): ?>
+                <p style="color: var(--c-ink-soft);"><?= e($contactPermission['reason']) ?></p>
+                <?php if ($canMessage): ?>
+                    <a href="/messages/<?= (int)$u['id'] ?>" class="btn btn-primary btn-sm">Send a Message</a>
+                <?php elseif (!$interest || in_array($interest['status'], ['cancelled', 'declined'], true)): ?>
+                    <form method="post" action="/interest/send/<?= (int)$u['id'] ?>" style="margin-top: 0.75rem;">
+                        <?= csrf_field() ?>
+                        <button class="btn btn-primary btn-sm">💌 Express Interest</button>
+                    </form>
+                <?php endif; ?>
+            <?php elseif ($contactUnlocked): ?>
+                <?php if ($contactPermission['show_phone']): ?>
+                    <div class="info-row"><span class="k">Phone</span><span class="v"><?= e($u['phone'] ?: '-') ?></span></div>
+                <?php endif; ?>
+                <?php if ($contactPermission['show_email']): ?>
+                    <div class="info-row"><span class="k">Email</span><span class="v"><?= e($u['email'] ?: '-') ?></span></div>
+                <?php endif; ?>
                 <p style="margin-top: 1rem; color: var(--c-muted);">This contact unlock is saved for your current membership period.</p>
             <?php elseif ($canUnlockContact): ?>
-                <p>Unlock phone and email details using your membership contact quota.</p>
+                <p>Unlock contact details using your membership contact quota.</p>
                 <p style="color: var(--c-muted);">Contacts remaining: <?= $contactsLeft === null ? 'Unlimited' : (int)$contactsLeft ?></p>
                 <form method="post" action="/member/<?= (int)$u['id'] ?>/unlock-contact">
                     <?= csrf_field() ?>
@@ -154,7 +199,7 @@ $canUnlockContact = plan_can($viewerPlan, 'view_contacts') && ($contactsLeft ===
 
     <?php if (!empty($u['about_me'])): ?>
     <div class="admin-card mb-4">
-        <h3 style="color: var(--c-maroon);">About <?= e(explode(' ', $u['name'])[0]) ?></h3>
+        <h3 style="color: var(--c-maroon);">About <?= e(explode(' ', $displayName)[0]) ?></h3>
         <p style="font-size: 1.05rem; line-height: 1.7;"><?= nl2br(e($u['about_me'])) ?></p>
         <?php if (!empty($u['partner_pref'])): ?>
             <h3 class="mt-3" style="color: var(--c-maroon);">Looking for</h3>

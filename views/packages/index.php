@@ -161,6 +161,7 @@ $currentPlanSlug = $me['plan']['slug'] ?? null;
                 'Advanced Search Filters' => function($p) { return (int)$p['advanced_search'] === 1; },
                 'See Who Viewed Profile' => function($p) { return (int)$p['see_who_viewed'] === 1; },
                 'See Who Shortlisted You' => function($p) { return (int)$p['see_who_shortlisted'] === 1; },
+                'Incognito Browsing' => function($p) { return plan_can($p, 'incognito'); },
                 'Shortlist Profiles' => function($p) { $s = (int)$p['shortlist_limit']; return $s === 0 ? 'Unlimited' : (string)$s; },
                 'Priority in Search Results' => function($p) {
                     return ['Lowest','Standard','Medium','High','Highest'][max(0, min(4, ((int)$p['priority_rank']) - 1))];

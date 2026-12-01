@@ -19,7 +19,7 @@
             <?php foreach ($threads as $t): ?>
                 <a href="/messages/<?= (int)$t['other_id'] ?>" class="msg-thread" style="border-bottom: 1px solid var(--c-line);">
                     <div class="flex-between" style="gap: .8rem;">
-                        <h4><?= e($t['other_name']) ?></h4>
+                        <h4><?= e(display_member_name(['id' => $t['other_id'], 'name' => $t['other_name'], 'hide_last_name' => $t['other_hide_last_name'] ?? 0], Auth::id(), (int)$t['other_id'])) ?></h4>
                         <?php if ((int)$t['unread'] > 0): ?>
                             <span class="pill red" style="font-size: .72rem; padding: .15rem .55rem;"><?= (int)$t['unread'] ?> new</span>
                         <?php endif; ?>

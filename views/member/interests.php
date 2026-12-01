@@ -20,7 +20,7 @@
                 <div class="flex-between" style="padding: 1rem 0; border-bottom: 1px solid var(--c-line); flex-wrap: wrap; gap: .75rem;">
                     <div>
                         <h4 style="margin: 0 0 .25rem;">
-                            <a href="/member/<?= (int)$i['sender_id'] ?>"><?= e($i['name']) ?></a><?php if ($age): ?>, <?= $age ?><?php endif; ?>
+                            <a href="/member/<?= (int)$i['sender_id'] ?>"><?= e(display_member_name($i, Auth::id(), (int)$i['sender_id'])) ?></a><?php if ($age): ?>, <?= $age ?><?php endif; ?>
                             <?= verified_badge($i['verified_tier'] ?? null, 'sm') ?>
                         </h4>
                         <div style="color: var(--c-muted); font-size: .94rem;">
@@ -51,7 +51,7 @@
                 <div class="flex-between" style="padding: 1rem 0; border-bottom: 1px solid var(--c-line); flex-wrap: wrap; gap: .75rem;">
                     <div>
                         <h4 style="margin: 0 0 .25rem;">
-                            <a href="/member/<?= (int)$i['receiver_id'] ?>"><?= e($i['name']) ?></a><?php if ($age): ?>, <?= $age ?><?php endif; ?>
+                            <a href="/member/<?= (int)$i['receiver_id'] ?>"><?= e(display_member_name($i, Auth::id(), (int)$i['receiver_id'])) ?></a><?php if ($age): ?>, <?= $age ?><?php endif; ?>
                             <?= verified_badge($i['verified_tier'] ?? null, 'sm') ?>
                         </h4>
                         <div style="color: var(--c-muted); font-size: .94rem;">

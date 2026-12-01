@@ -37,6 +37,7 @@ COPY . /var/www/html
 
 # Writeable uploads (+ private verification documents outside the web root)
 RUN mkdir -p /var/www/html/public/uploads/avatars \
+             /var/www/html/public/uploads/private \
              /var/www/html/public/uploads/blog \
              /var/www/html/public/uploads/site \
              /var/www/html/storage/verification \

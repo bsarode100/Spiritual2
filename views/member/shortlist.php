@@ -15,14 +15,25 @@
         </div>
     <?php else: ?>
         <div class="profiles-grid">
-            <?php foreach ($rows as $m): $age = age_from_dob($m['dob']); $user = ['id' => $m['id'], 'name' => $m['name']]; ?>
+            <?php $viewerId = Auth::id(); foreach ($rows as $m):
+                $age = age_from_dob($m['dob']);
+                $mName = display_member_name($m, $viewerId, (int)$m['id']);
+                $av = member_avatar_info($m, $viewerId, (int)$m['id']); ?>
                 <article class="profile-card">
                     <div class="profile-photo">
-                        <img src="<?= e(avatar_url($user)) ?>" alt="">
+                        <?php if (!empty($av['locked'])): ?>
+                            <div class="photo-locked-box">
+                                <span class="lock-icon">🔒</span>
+                                <strong>Photo Protected</strong>
+                                <span>Visible to accepted matches</span>
+                            </div>
+                        <?php else: ?>
+                            <img src="<?= e($av['url']) ?>" alt="<?= e($mName) ?>">
+                        <?php endif; ?>
                         <?php if ($m['spiritual_path']): ?><span class="profile-badge"><?= e($m['spiritual_path']) ?></span><?php endif; ?>
                     </div>
                     <div class="profile-body">
-                        <h3><?= e($m['name']) ?><?php if ($age): ?>, <?= $age ?><?php endif; ?></h3>
+                        <h3><?= e($mName) ?><?php if ($age): ?>, <?= $age ?><?php endif; ?></h3>
                         <?= verified_badge($m['verified_tier'] ?? null, 'sm') ?>
                         <div class="profile-meta"><?= e($m['profession'] ?: 'Seeker') ?> · <?= e($m['city']) ?></div>
                         <p class="profile-about"><?= e($m['about_me'] ?? '') ?></p>

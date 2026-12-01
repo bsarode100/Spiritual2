@@ -21,7 +21,7 @@
                 <div class="flex-between" style="padding: 1rem 0; border-bottom: 1px solid var(--c-line); flex-wrap: wrap; gap: 1rem;">
                     <div>
                         <h4 style="margin: 0 0 .25rem;">
-                            <a href="/member/<?= (int)$r['id'] ?>"><?= e($r['name']) ?></a><?php if ($age): ?>, <?= $age ?><?php endif; ?>
+                            <a href="/member/<?= (int)$r['id'] ?>"><?= e(display_member_name($r, Auth::id(), (int)$r['id'])) ?></a><?php if ($age): ?>, <?= $age ?><?php endif; ?>
                             <?= verified_badge($r['verified_tier'] ?? null, 'sm') ?>
                         </h4>
                         <div style="color: var(--c-muted); font-size: .9rem;">

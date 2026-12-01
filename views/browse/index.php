@@ -160,10 +160,21 @@ $popularPaths = [
         </div>
     <?php else: ?>
         <div class="profiles-grid">
-            <?php foreach ($rows as $m): $age = age_from_dob($m['dob']); $user = ['id' => $m['id'], 'name' => $m['name']]; ?>
-                <article class="profile-card is-clickable" onclick="navigateToProfile(event, '/member/<?= (int)$m['id'] ?>')" tabindex="0" role="button" aria-label="View profile of <?= e($m['name']) ?>">
+            <?php $viewerId = Auth::id(); foreach ($rows as $m):
+                $age = age_from_dob($m['dob']);
+                $mName = display_member_name($m, $viewerId, (int)$m['id']);
+                $av = member_avatar_info($m, $viewerId, (int)$m['id']); ?>
+                <article class="profile-card is-clickable" onclick="navigateToProfile(event, '/member/<?= (int)$m['id'] ?>')" tabindex="0" role="button" aria-label="View profile of <?= e($mName) ?>">
                     <div class="profile-photo">
-                        <img src="<?= e(avatar_url($user)) ?>" alt="<?= e($m['name']) ?>" loading="lazy">
+                        <?php if (!empty($av['locked'])): ?>
+                            <div class="photo-locked-box">
+                                <span class="lock-icon">🔒</span>
+                                <strong>Photo Protected</strong>
+                                <span>Visible to accepted matches</span>
+                            </div>
+                        <?php else: ?>
+                            <img src="<?= e($av['url']) ?>" alt="<?= e($mName) ?>" loading="lazy">
+                        <?php endif; ?>
                         <div class="photo-gradient-overlay"></div>
                         
                         <!-- Top Badges -->
@@ -183,7 +194,7 @@ $popularPaths = [
                         <!-- Floating Info Overlay at bottom of photo -->
                         <div class="photo-bottom-info">
                             <div class="photo-name-row">
-                                <h3 class="photo-name"><?= e($m['name']) ?><?php if ($age): ?>, <?= $age ?><?php endif; ?></h3>
+                                <h3 class="photo-name"><?= e($mName) ?><?php if ($age): ?>, <?= $age ?><?php endif; ?></h3>
                                 <?= verified_badge($m['verified_tier'] ?? null, 'sm') ?>
                                 <?php if (!empty($m['premium_badge'])): ?>
                                     <span class="pill gold" style="font-size: .7rem; padding: .1rem .5rem;"><?= e($m['plan_name'] ?? 'Premium') ?></span>

@@ -1,9 +1,11 @@
 <?php
-/** @var array $photos */
+/** @var array $photos, $profile */
 /** @var array $missing */
 /** @var int|null $photoLimit */
 /** @var array $plan */
 $missing = $missing ?? [];
+$profile = $profile ?? [];
+$photoPrivacy = $profile['photo_privacy'] ?? 'all_members';
 $count = count($photos);
 $photoLimit = $photoLimit ?? PROFILE_PHOTO_MAX;
 $atMax = $photoLimit !== null && $count >= $photoLimit;
@@ -48,6 +50,30 @@ $bioMissing = array_diff_key($missing, ['photos' => true]);
     </div>
 
     <div class="admin-card mb-3">
+        <div class="flex-between mb-2" style="gap: 0.75rem;">
+            <div>
+                <h3 style="margin: 0;">🔒 Photo Privacy</h3>
+                <p style="color: var(--c-muted); font-size: 0.92rem; margin: 0.2rem 0 0;">
+                    Choose whether registered seekers can view your photos, or protect them for accepted matches only.
+                </p>
+            </div>
+            <a href="/settings#privacy" class="btn btn-ghost btn-sm">All Privacy Settings</a>
+        </div>
+        <form method="post" action="/profile/photos/privacy" style="display: flex; gap: 0.85rem; flex-wrap: wrap; align-items: center; margin-top: 0.85rem;">
+            <?= csrf_field() ?>
+            <label class="privacy-check-item" style="margin: 0;">
+                <input type="radio" name="photo_privacy" value="all_members" <?= $photoPrivacy === 'all_members' ? 'checked' : '' ?>>
+                <span>Visible to Registered Seekers</span>
+            </label>
+            <label class="privacy-check-item" style="margin: 0;">
+                <input type="radio" name="photo_privacy" value="accepted_only" <?= $photoPrivacy === 'accepted_only' ? 'checked' : '' ?>>
+                <span>🔒 Accepted Matches Only</span>
+            </label>
+            <button class="btn btn-primary btn-sm">Save Photo Privacy</button>
+        </form>
+    </div>
+
+    <div class="admin-card mb-3">
         <?php if ($atMax): ?>
             <p style="color: var(--c-muted); margin: 0;">Photo limit reached. Delete a photo below to add a new one.</p>
         <?php else: ?>
@@ -69,9 +95,15 @@ $bioMissing = array_diff_key($missing, ['photos' => true]);
         </div>
     <?php else: ?>
         <div class="photo-grid">
-            <?php foreach ($photos as $p): ?>
+            <?php foreach ($photos as $p):
+                $ownerUrl = member_photo_url($p, Auth::id(), $profile) ?: upload_url($p['path']);
+                $isLocked = ($photoPrivacy === 'accepted_only') || !empty($p['is_private']);
+            ?>
                 <div class="photo-tile <?= $p['is_primary'] ? 'primary' : '' ?>">
-                    <img src="<?= e(upload_url($p['path'])) ?>" alt="">
+                    <img src="<?= e($ownerUrl) ?>" alt="">
+                    <?php if ($isLocked): ?>
+                        <span class="photo-lock-pill">🔒 Protected</span>
+                    <?php endif; ?>
                     <div class="photo-actions">
                         <?php if (!$p['is_primary']): ?>
                             <form method="post" action="/profile/photos/<?= (int)$p['id'] ?>/primary">
@@ -79,7 +111,15 @@ $bioMissing = array_diff_key($missing, ['photos' => true]);
                                 <button>Set primary</button>
                             </form>
                         <?php else: ?>
-                            <span class="pill gold" style="background: var(--c-saffron); color: white;">Primary</span>
+                            <span class="pill gold" style="background: var(--c-saffron-text); color: white;">Primary</span>
+                        <?php endif; ?>
+                        <?php if ($photoPrivacy !== 'accepted_only'): ?>
+                            <form method="post" action="/profile/photos/<?= (int)$p['id'] ?>/toggle-private">
+                                <?= csrf_field() ?>
+                                <button title="<?= !empty($p['is_private']) ? 'Unlock photo for registered members' : 'Lock photo for accepted matches only' ?>">
+                                    <?= !empty($p['is_private']) ? '🔓 Unlock' : '🔒 Lock' ?>
+                                </button>
+                            </form>
                         <?php endif; ?>
                         <form method="post" action="/profile/photos/<?= (int)$p['id'] ?>/delete" onsubmit="return confirm('Delete this photo?')">
                             <?= csrf_field() ?>

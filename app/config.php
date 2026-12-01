@@ -39,9 +39,10 @@ return [
         'timeout'    => (int) $env('MAIL_TIMEOUT', 15),
     ],
     'uploads' => [
-        'avatar_dir' => __DIR__ . '/../public/uploads/avatars',
-        'blog_dir'   => __DIR__ . '/../public/uploads/blog',
-        'site_dir'   => __DIR__ . '/../public/uploads/site',
+        'avatar_dir'  => __DIR__ . '/../public/uploads/avatars',
+        'private_dir' => __DIR__ . '/../public/uploads/private',
+        'blog_dir'    => __DIR__ . '/../public/uploads/blog',
+        'site_dir'    => __DIR__ . '/../public/uploads/site',
         // Verification documents (govt IDs, live selfies) hold PII — kept OUTSIDE
         // public/ and only ever streamed through authenticated routes, never a URL.
         'verify_dir' => __DIR__ . '/../storage/verification',

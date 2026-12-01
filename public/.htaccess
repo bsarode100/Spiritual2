@@ -2,6 +2,9 @@
 <IfModule mod_rewrite.c>
     RewriteEngine On
 
+    # Never serve private member photos directly — always stream through authenticated PHP route
+    RewriteRule ^uploads/private/ - [F,L]
+
     # Pass real files (CSS/JS/images/uploads) through directly
     RewriteCond %{REQUEST_FILENAME} -f [OR]
     RewriteCond %{REQUEST_FILENAME} -d

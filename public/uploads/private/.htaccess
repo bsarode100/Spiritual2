@@ -1,0 +1,2 @@
+# Private member photos are strictly streamed through /media/photo/{id}
+Require all denied

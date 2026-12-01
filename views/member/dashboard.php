@@ -161,7 +161,7 @@ $shortlistsText = $membership['shortlists_left'] === null ? 'Unlimited' : (strin
                 <?php foreach ($recent_interests as $i): $age = age_from_dob($i['dob'] ?? null); ?>
                     <div class="flex-between" style="padding: .8rem 0; border-bottom: 1px solid var(--c-line); flex-wrap: wrap; gap: .6rem;">
                         <div>
-                            <strong><a href="/member/<?= (int)$i['uid'] ?>"><?= e($i['name']) ?></a></strong><?php if ($age): ?>, <?= $age ?><?php endif; ?> sent you an interest
+                            <strong><a href="/member/<?= (int)$i['uid'] ?>"><?= e(display_member_name($i, Auth::id(), (int)$i['uid'])) ?></a></strong><?php if ($age): ?>, <?= $age ?><?php endif; ?> sent you an interest
                             <div style="color: var(--c-muted); font-size: .85rem;">
                                 <?php $meta = array_filter([$i['profession'] ?? null, $i['city'] ?? null]); ?>
                                 <?php if ($meta): ?><?= e(implode(' - ', $meta)) ?> - <?php endif; ?>

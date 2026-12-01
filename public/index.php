@@ -188,7 +188,13 @@ try {
         "ALTER TABLE `profiles` ADD COLUMN `visibility` ENUM('public','members','hidden') NOT NULL DEFAULT 'members' AFTER `partner_pref`",
         "ALTER TABLE `profiles` ADD COLUMN `show_phone` TINYINT(1) NOT NULL DEFAULT 0 AFTER `visibility`",
         "ALTER TABLE `profiles` ADD COLUMN `show_email` TINYINT(1) NOT NULL DEFAULT 0 AFTER `show_phone`",
-        "ALTER TABLE `profiles` ADD COLUMN `willing_to_relocate` TINYINT(1) NOT NULL DEFAULT 0 AFTER `show_email`",
+        "ALTER TABLE `profiles` ADD COLUMN `contact_privacy` ENUM('paid_members','accepted_only','hidden') NOT NULL DEFAULT 'paid_members' AFTER `show_email`",
+        "ALTER TABLE `profiles` ADD COLUMN `share_phone` TINYINT(1) NOT NULL DEFAULT 1 AFTER `contact_privacy`",
+        "ALTER TABLE `profiles` ADD COLUMN `share_email` TINYINT(1) NOT NULL DEFAULT 1 AFTER `share_phone`",
+        "ALTER TABLE `profiles` ADD COLUMN `photo_privacy` ENUM('all_members','accepted_only') NOT NULL DEFAULT 'all_members' AFTER `share_email`",
+        "ALTER TABLE `profiles` ADD COLUMN `hide_last_name` TINYINT(1) NOT NULL DEFAULT 0 AFTER `photo_privacy`",
+        "ALTER TABLE `profiles` ADD COLUMN `incognito_mode` TINYINT(1) NOT NULL DEFAULT 0 AFTER `hide_last_name`",
+        "ALTER TABLE `profiles` ADD COLUMN `willing_to_relocate` TINYINT(1) NOT NULL DEFAULT 0 AFTER `incognito_mode`",
         "ALTER TABLE `profiles` ADD COLUMN `body_type` VARCHAR(40) NULL AFTER `height_cm`",
         "ALTER TABLE `profiles` ADD COLUMN `complexion` VARCHAR(40) NULL AFTER `body_type`",
         "ALTER TABLE `profiles` ADD COLUMN `blood_group` VARCHAR(10) NULL AFTER `complexion`",
@@ -313,6 +319,12 @@ try {
     ] as $stmt) {
         try { DB::pdo()->exec($stmt); } catch (Throwable $e) { /* already migrated */ }
     }
+
+    // One-time additive migration for Incognito Browsing capability on Soul Elite & Eternal Premium
+    try {
+        DB::pdo()->exec("ALTER TABLE `packages` ADD COLUMN `incognito_browsing` TINYINT(1) NOT NULL DEFAULT 0 AFTER `premium_badge`");
+        DB::pdo()->exec("UPDATE `packages` SET `incognito_browsing` = 1 WHERE `slug` IN ('soul_elite', 'eternal')");
+    } catch (Throwable $e) { /* already migrated */ }
 
     // Extend subscriptions with purchase/payment context and cancellation trail.
     foreach ([
@@ -506,7 +518,7 @@ try {
             'contacts_limit' => 0, 'interests_per_month' => 10, 'shortlist_limit' => 20,
             'boosts_per_month' => 0, 'featured_days' => 0, 'always_featured' => 0,
             'advanced_search' => 0, 'see_who_viewed' => 0, 'see_who_shortlisted' => 0,
-            'unlimited_photos' => 0, 'unlimited_search' => 0, 'premium_badge' => 0,
+            'unlimited_photos' => 0, 'unlimited_search' => 0, 'premium_badge' => 0, 'incognito_browsing' => 0,
             'match_suggestions' => 'Basic', 'support_tier' => 'Email',
             'features' => "Send 10 Interests per month\nLimited Profile Photos\nCannot View Contact Details\nCan Chat only after Interest Accepted\nBasic Search\nCan Shortlist up to 20 Profiles\nEmail Support\nBasic Match Suggestions",
         ],
@@ -518,7 +530,7 @@ try {
             'contacts_limit' => 20, 'interests_per_month' => 0, 'shortlist_limit' => 0,
             'boosts_per_month' => 0, 'featured_days' => 0, 'always_featured' => 0,
             'advanced_search' => 0, 'see_who_viewed' => 1, 'see_who_shortlisted' => 0,
-            'unlimited_photos' => 1, 'unlimited_search' => 1, 'premium_badge' => 0,
+            'unlimited_photos' => 1, 'unlimited_search' => 1, 'premium_badge' => 0, 'incognito_browsing' => 0,
             'match_suggestions' => 'Basic', 'support_tier' => 'Email',
             'features' => "Unlimited Interests\nUnlimited Profile Photos\nView 20 Contact Details\nChat with Accepted Matches\nUnlimited Search\nBasic Search Filters\nSee Who Viewed Profile\nUnlimited Shortlists\nStandard Search Priority\nEmail Support\nBasic Match Suggestions",
         ],
@@ -530,7 +542,7 @@ try {
             'contacts_limit' => 75, 'interests_per_month' => 0, 'shortlist_limit' => 0,
             'boosts_per_month' => 1, 'featured_days' => 7, 'always_featured' => 0,
             'advanced_search' => 1, 'see_who_viewed' => 1, 'see_who_shortlisted' => 1,
-            'unlimited_photos' => 1, 'unlimited_search' => 1, 'premium_badge' => 0,
+            'unlimited_photos' => 1, 'unlimited_search' => 1, 'premium_badge' => 0, 'incognito_browsing' => 0,
             'match_suggestions' => 'Weekly', 'support_tier' => 'Priority',
             'features' => "Everything in Starter Premium PLUS\nView 75 Contact Details\nAdvanced Search Filters\nSee Who Shortlisted You\nHigher Search Ranking\nFeatured Profile for 7 Days\nOne Profile Boost every Month\nWeekly Curated Matches\nPriority Support",
         ],
@@ -542,7 +554,7 @@ try {
             'contacts_limit' => 200, 'interests_per_month' => 0, 'shortlist_limit' => 0,
             'boosts_per_month' => 2, 'featured_days' => 30, 'always_featured' => 0,
             'advanced_search' => 1, 'see_who_viewed' => 1, 'see_who_shortlisted' => 1,
-            'unlimited_photos' => 1, 'unlimited_search' => 1, 'premium_badge' => 1,
+            'unlimited_photos' => 1, 'unlimited_search' => 1, 'premium_badge' => 1, 'incognito_browsing' => 1,
             'match_suggestions' => 'Twice Weekly', 'support_tier' => 'Faster Priority',
             'features' => "Everything in Divine Plus PLUS\nView 200 Contact Details\nHigh Search Priority\nFeatured Profile for 30 Days\nTwo Profile Boosts every Month\nPersonalized Match Recommendations\nFaster Priority Support\nPremium Membership Badge",
         ],
@@ -554,7 +566,7 @@ try {
             'contacts_limit' => 0, 'interests_per_month' => 0, 'shortlist_limit' => 0,
             'boosts_per_month' => 4, 'featured_days' => 0, 'always_featured' => 1,
             'advanced_search' => 1, 'see_who_viewed' => 1, 'see_who_shortlisted' => 1,
-            'unlimited_photos' => 1, 'unlimited_search' => 1, 'premium_badge' => 1,
+            'unlimited_photos' => 1, 'unlimited_search' => 1, 'premium_badge' => 1, 'incognito_browsing' => 1,
             'match_suggestions' => 'Personalized', 'support_tier' => 'Dedicated',
             'features' => "Everything in Soul Elite PLUS\nUnlimited Contact Details\nHighest Search Priority\nAlways Featured while Membership Active\nWeekly Profile Boost\nDedicated Premium Support\nPersonalized AI Match Suggestions\nEarly Access to New Features",
         ],
@@ -587,6 +599,7 @@ try {
             'unlimited_photos'    => $p['unlimited_photos'],
             'unlimited_search'    => $p['unlimited_search'],
             'premium_badge'       => $p['premium_badge'],
+            'incognito_browsing'  => $p['incognito_browsing'],
             'match_suggestions'   => $p['match_suggestions'],
             'support_tier'        => $p['support_tier'],
             'features'            => $p['features'],

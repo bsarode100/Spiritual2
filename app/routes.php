@@ -24,10 +24,54 @@ $r->get('/uploads/avatars/{file}', function ($a) {
     $parts = explode('_', $filename, 2);
     $userName = 'Seeker';
     if (!empty($parts[0]) && is_numeric($parts[0])) {
-        $userName = DB::val('SELECT name FROM users WHERE id = ?', [(int)$parts[0]]) ?: 'Seeker';
+        $uid = (int)$parts[0];
+        $row = DB::one('SELECT u.id, u.name, p.hide_last_name FROM users u LEFT JOIN profiles p ON p.user_id = u.id WHERE u.id = ?', [$uid]);
+        if ($row) {
+            $viewerId = Auth::check() ? Auth::id() : null;
+            $userName = display_member_name($row, $viewerId, $uid);
+        }
     }
     $seed = urlencode($userName);
     header('Location: https://api.dicebear.com/9.x/initials/svg?seed=' . $seed . '&backgroundColor=D99420,D46A76,933D47&textColor=FFFDF9', true, 302);
+    exit;
+});
+
+// Authenticated streaming endpoint for private/protected member photos
+$r->get('/media/photo/{id}', function ($a) {
+    $viewerId = Auth::check() ? Auth::id() : null;
+    $isAdmin  = Auth::isAdmin();
+    // Release PHP session lock immediately so parallel avatar requests never block
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_write_close();
+    }
+
+    $photo = DB::one('SELECT * FROM photos WHERE id = ?', [(int)$a['id']]);
+    if (!$photo) {
+        http_response_code(404);
+        exit;
+    }
+    if (!$isAdmin && !can_view_photo_row($photo, $viewerId)) {
+        http_response_code(403);
+        exit;
+    }
+
+    $rel = ltrim((string)$photo['path'], '/');
+    if (str_starts_with($rel, 'uploads/')) {
+        $rel = substr($rel, 8);
+    }
+    $uploadsRoot = realpath(__DIR__ . '/../public/uploads');
+    $full = $uploadsRoot ? realpath($uploadsRoot . '/' . $rel) : false;
+    if (!$full || !$uploadsRoot || !str_starts_with($full, $uploadsRoot) || !is_file($full)) {
+        http_response_code(404);
+        exit;
+    }
+
+    $mime = mime_content_type($full) ?: 'image/jpeg';
+    header('Content-Type: ' . $mime);
+    header('Content-Length: ' . filesize($full));
+    header('Cache-Control: private, no-store, max-age=0');
+    header('X-Content-Type-Options: nosniff');
+    readfile($full);
     exit;
 });
 
@@ -35,13 +79,24 @@ $r->get('/uploads/avatars/{file}', function ($a) {
 $r->get('/', function () {
     $priorityJoin = profile_priority_join_sql();
     $prioritySelect = profile_priority_select_sql();
-    $featured = DB::all("SELECT u.*, p.gender, p.dob, p.city, p.state, p.country, p.profession, p.about_me, p.education, p.height_cm, p.verified_tier, s.spiritual_path,
+    $homeWhere = ["u.role = 'member'", "u.status = 'active'", "p.profile_complete = 1"];
+    if (Auth::check()) {
+        $homeWhere[] = "COALESCE(p.visibility, 'members') IN ('public', 'members')";
+        $blocked = blocked_user_ids(Auth::id());
+        if ($blocked) {
+            $homeWhere[] = 'u.id NOT IN (' . implode(',', array_map('intval', $blocked)) . ')';
+        }
+    } else {
+        $homeWhere[] = "COALESCE(p.visibility, 'members') = 'public'";
+    }
+    $featured = DB::all("SELECT u.*, p.gender, p.dob, p.city, p.state, p.country, p.profession, p.about_me, p.education, p.height_cm, p.verified_tier,
+                                p.visibility, p.photo_privacy, p.hide_last_name, s.spiritual_path,
                                 {$prioritySelect}
                           FROM users u
                           JOIN profiles p ON p.user_id = u.id
                      LEFT JOIN spiritual_details s ON s.user_id = u.id
                      {$priorityJoin}
-                         WHERE u.role = 'member' AND u.status = 'active' AND p.profile_complete = 1
+                         WHERE " . implode(' AND ', $homeWhere) . "
                       ORDER BY " . profile_priority_order_sql('u.created_at DESC') . " LIMIT 6");
     $stories  = DB::all("SELECT * FROM happy_stories ORDER BY is_featured DESC, id DESC LIMIT 3");
     $packages = DB::all("SELECT * FROM packages WHERE is_active = 1 ORDER BY display_order, id");
@@ -312,6 +367,30 @@ $r->post('/member/{id}/unlock-contact', function ($a) {
     $me = Auth::id();
     $targetId = (int) $a['id'];
     if ($me === $targetId) redirect('/member/' . $targetId);
+
+    if (is_blocked_between($me, $targetId)) {
+        flash('error', 'This profile is not available.');
+        redirect('/browse');
+    }
+
+    $target = active_member_profile($targetId);
+    if (!$target) {
+        flash('error', 'This profile is not available.');
+        redirect('/browse');
+    }
+
+    $interest = interest_between($me, $targetId);
+    if (($target['visibility'] ?? 'members') === 'hidden' && !$interest) {
+        flash('error', 'This profile is currently hidden by the member.');
+        redirect('/browse');
+    }
+
+    $contactPerm = can_unlock_member_contact($me, $target, $interest);
+    if (!$contactPerm['allowed']) {
+        flash('error', $contactPerm['reason']);
+        redirect('/member/' . $targetId);
+    }
+
     $plan = current_plan($me);
     if (!plan_can($plan, 'view_contacts')) {
         flash('error', 'Contact details are a premium feature. Upgrade to unlock.');
@@ -333,6 +412,38 @@ $r->post('/member/{id}/unlock-contact', function ($a) {
         ]);
     }
     redirect('/member/' . $targetId);
+});
+
+// ------------------- BLOCK / UNBLOCK MEMBER -------------------
+$r->post('/member/{id}/block', function ($a) {
+    Auth::require();
+    $me = Auth::id();
+    $targetId = (int) $a['id'];
+    if ($targetId <= 0 || $targetId === $me) {
+        redirect('/browse');
+    }
+    $target = DB::one("SELECT id FROM users WHERE id = ? AND role = 'member'", [$targetId]);
+    if (!$target) {
+        redirect('/browse');
+    }
+    try {
+        DB::q('INSERT IGNORE INTO blocked_users (user_id, blocked_user_id) VALUES (?, ?)', [$me, $targetId]);
+        DB::q('DELETE FROM shortlists WHERE (user_id = ? AND target_user_id = ?) OR (user_id = ? AND target_user_id = ?)',
+            [$me, $targetId, $targetId, $me]);
+    } catch (Throwable $e) {}
+    flash('success', 'Member blocked. They can no longer view your profile or contact you.');
+    redirect('/browse');
+});
+
+$r->post('/member/{id}/unblock', function ($a) {
+    Auth::require();
+    $me = Auth::id();
+    $targetId = (int) $a['id'];
+    try {
+        DB::q('DELETE FROM blocked_users WHERE user_id = ? AND blocked_user_id = ?', [$me, $targetId]);
+    } catch (Throwable $e) {}
+    flash('success', 'Member unblocked.');
+    redirect('/settings#blocked');
 });
 
 // ------------------- CHECKOUT (Razorpay & YouPI) -------------------
@@ -1644,10 +1755,12 @@ $r->get('/dashboard', function () {
     $membership = membership_summary($uid);
     $me = DB::one('SELECT * FROM profiles WHERE user_id = ?', [$uid]);
     $opp = opposite_gender($me['gender'] ?? null);
+    $blocked = blocked_user_ids($uid);
+    $blockFilter = $blocked ? ' AND u.id NOT IN (' . implode(',', array_map('intval', $blocked)) . ')' : '';
     // We intentionally do NOT filter by profile_complete: seekers should discover each
     // other as soon as they register. Cards show an "in progress" badge for incomplete
     // profiles, and actions (view/contact) prompt the viewer to finish their own bio first.
-    $matchWhere = "u.id != :uid AND u.status = 'active' AND u.role = 'member'";
+    $matchWhere = "u.id != :uid AND u.status = 'active' AND u.role = 'member' AND COALESCE(p.visibility, 'members') != 'hidden'{$blockFilter}";
     $matchParams = ['uid' => $uid];
     if ($opp) {
         $matchWhere .= ' AND p.gender = :gender';
@@ -1655,7 +1768,8 @@ $r->get('/dashboard', function () {
     }
     $priorityJoin = profile_priority_join_sql();
     $prioritySelect = profile_priority_select_sql();
-    $matches = DB::all("SELECT u.*, p.gender, p.dob, p.city, p.profession, p.about_me, p.height_cm, p.profile_complete, p.verified_tier, s.spiritual_path,
+    $matches = DB::all("SELECT u.*, p.gender, p.dob, p.city, p.profession, p.about_me, p.height_cm, p.profile_complete, p.verified_tier,
+                               p.visibility, p.photo_privacy, p.hide_last_name, s.spiritual_path,
                                {$prioritySelect}
                         FROM users u
                         JOIN profiles p ON p.user_id = u.id
@@ -1663,12 +1777,12 @@ $r->get('/dashboard', function () {
                    {$priorityJoin}
                        WHERE {$matchWhere}
                     ORDER BY " . profile_priority_order_sql('u.created_at DESC') . " LIMIT 6", $matchParams);
-    $recent_interests = DB::all("SELECT i.*, u.name, u.id AS uid, p.city, p.profession, p.dob
+    $recent_interests = DB::all("SELECT i.*, u.name, u.id AS uid, p.city, p.profession, p.dob, p.hide_last_name
                                    FROM interests i
                                    JOIN users u ON u.id = i.sender_id
                               LEFT JOIN profiles p ON p.user_id = u.id
                                   WHERE i.receiver_id = ?
-                                    AND u.role = 'member' AND u.status = 'active'
+                                    AND u.role = 'member' AND u.status = 'active'{$blockFilter}
                                ORDER BY i.created_at DESC LIMIT 5", [$uid]);
     $pendingPayment = DB::one("SELECT p.*, pk.name AS package_name, pk.price AS package_price 
                                FROM payments p 
@@ -1711,12 +1825,16 @@ $r->get('/billing', function () {
 
 $r->get('/visitors', function () {
     Auth::require();
-    $plan = current_plan(Auth::id());
+    $uid = Auth::id();
+    $plan = current_plan($uid);
     if (!plan_can($plan, 'see_who_viewed')) {
         flash('error', 'Profile visitors are available from Starter Premium and higher.');
         redirect('/packages');
     }
+    $blocked = blocked_user_ids($uid);
+    $blockFilter = $blocked ? ' AND u.id NOT IN (' . implode(',', array_map('intval', $blocked)) . ')' : '';
     $rows = DB::all("SELECT u.id, u.name, p.dob, p.city, p.profession, p.verified_tier,
+                            p.visibility, p.photo_privacy, p.hide_last_name,
                             MAX(v.created_at) AS last_viewed_at,
                             COUNT(*) AS view_count
                        FROM profile_views_log v
@@ -1724,29 +1842,33 @@ $r->get('/visitors', function () {
                        JOIN profiles p ON p.user_id = u.id
                       WHERE v.viewed_user_id = ?
                         AND v.viewer_user_id != ?
-                        AND u.role = 'member' AND u.status = 'active'
-                   GROUP BY u.id, u.name, p.dob, p.city, p.profession, p.verified_tier
+                        AND u.role = 'member' AND u.status = 'active'{$blockFilter}
+                   GROUP BY u.id, u.name, p.dob, p.city, p.profession, p.verified_tier, p.visibility, p.photo_privacy, p.hide_last_name
                    ORDER BY last_viewed_at DESC
-                      LIMIT 100", [Auth::id(), Auth::id()]);
+                      LIMIT 100", [$uid, $uid]);
     view('member/visitors', ['rows' => $rows]);
 });
 
 $r->get('/shortlisted-by', function () {
     Auth::require();
-    $plan = current_plan(Auth::id());
+    $uid = Auth::id();
+    $plan = current_plan($uid);
     if (!plan_can($plan, 'see_who_shortlisted')) {
         flash('error', 'Who shortlisted you is available from Divine Plus and higher.');
         redirect('/packages');
     }
+    $blocked = blocked_user_ids($uid);
+    $blockFilter = $blocked ? ' AND u.id NOT IN (' . implode(',', array_map('intval', $blocked)) . ')' : '';
     $rows = DB::all("SELECT u.id, u.name, p.dob, p.city, p.profession, p.about_me, p.verified_tier,
+                            p.visibility, p.photo_privacy, p.hide_last_name,
                             sh.created_at AS shortlisted_at
                        FROM shortlists sh
                        JOIN users u ON u.id = sh.user_id
                        JOIN profiles p ON p.user_id = u.id
                       WHERE sh.target_user_id = ?
-                        AND u.role = 'member' AND u.status = 'active'
+                        AND u.role = 'member' AND u.status = 'active'{$blockFilter}
                    ORDER BY sh.created_at DESC
-                      LIMIT 100", [Auth::id()]);
+                      LIMIT 100", [$uid]);
     view('member/shortlisted_by', ['rows' => $rows]);
 });
 
@@ -1851,13 +1973,43 @@ $r->get('/profile/photos', function () {
     Auth::require();
     $uid = Auth::id();
     $photos = DB::all('SELECT * FROM photos WHERE user_id = ? ORDER BY is_primary DESC, id', [$uid]);
+    $profile = DB::one('SELECT * FROM profiles WHERE user_id = ?', [$uid]) ?: [];
     // Also compute what's missing on the bio side, so a user sitting on the
     // gallery page sees the full "what still blocks Express Interest" picture,
     // not just their photo count.
     $missing = profile_missing_fields($uid);
     $photoLimit = profile_photo_limit($uid);
     $plan = current_plan($uid);
-    view('profile/photos', compact('photos','missing','photoLimit','plan'));
+    view('profile/photos', compact('photos','profile','missing','photoLimit','plan'));
+});
+
+$r->post('/profile/photos/privacy', function () {
+    Auth::require();
+    $uid = Auth::id();
+    $mode = ($_POST['photo_privacy'] ?? 'all_members') === 'accepted_only' ? 'accepted_only' : 'all_members';
+    if (DB::val('SELECT id FROM profiles WHERE user_id = ?', [$uid])) {
+        DB::update('profiles', ['photo_privacy' => $mode], ['user_id' => $uid]);
+    } else {
+        DB::insert('profiles', ['user_id' => $uid, 'photo_privacy' => $mode]);
+    }
+    sync_member_photo_storage($uid);
+    flash('success', $mode === 'accepted_only'
+        ? 'Photo privacy enabled — your photos are now protected and visible only to accepted matches.'
+        : 'Photo privacy updated — your photos are visible to registered members (unless individually locked).');
+    redirect('/profile/photos');
+});
+
+$r->post('/profile/photos/{id}/toggle-private', function ($a) {
+    Auth::require();
+    $uid = Auth::id();
+    $row = DB::one('SELECT * FROM photos WHERE id = ? AND user_id = ?', [(int)$a['id'], $uid]);
+    if ($row) {
+        $newVal = empty($row['is_private']) ? 1 : 0;
+        DB::update('photos', ['is_private' => $newVal], ['id' => $row['id']]);
+        sync_member_photo_storage($uid);
+        flash('success', $newVal ? 'Photo locked — visible only to accepted matches.' : 'Photo unlocked — visible according to your profile photo privacy.');
+    }
+    redirect('/profile/photos');
 });
 
 $r->post('/profile/photos', function () {
@@ -1876,18 +2028,33 @@ $r->post('/profile/photos', function () {
     if ($f['size'] > $cfg['max_bytes']) { flash('error','Photo too large (max 4MB).'); redirect('/profile/photos'); }
     $ext = strtolower(pathinfo($f['name'], PATHINFO_EXTENSION));
     if (!in_array($ext, $cfg['allowed'])) { flash('error','JPG / PNG / WEBP only.'); redirect('/profile/photos'); }
-    if (!is_dir($cfg['avatar_dir'])) {
-        @mkdir($cfg['avatar_dir'], 0777, true);
+
+    $photoPrivacy = (string)(DB::val('SELECT photo_privacy FROM profiles WHERE user_id = ?', [$uid]) ?: 'all_members');
+    $isPrivate = ($photoPrivacy === 'accepted_only') || !empty($_POST['is_private']);
+    if ($isPrivate) {
+        $targetDir = ensure_private_photo_dir();
+        $relPrefix = 'private/';
+    } else {
+        $targetDir = $cfg['avatar_dir'];
+        if (!is_dir($targetDir)) {
+            @mkdir($targetDir, 0777, true);
+        }
+        @chmod($targetDir, 0777);
+        $relPrefix = 'avatars/';
     }
-    @chmod($cfg['avatar_dir'], 0777);
     $name = $uid . '_' . bin2hex(random_bytes(6)) . '.' . $ext;
-    $targetPath = $cfg['avatar_dir'] . '/' . $name;
+    $targetPath = rtrim($targetDir, '/\\') . '/' . $name;
     if (!move_uploaded_file($f['tmp_name'], $targetPath)) {
         flash('error', 'Upload failed: Server could not write to uploads directory. Please ensure persistent storage permissions.');
         redirect('/profile/photos');
     }
     $isFirst = $existing === 0 ? 1 : 0;
-    DB::insert('photos', ['user_id' => $uid, 'path' => 'avatars/' . $name, 'is_primary' => $isFirst]);
+    DB::insert('photos', [
+        'user_id'    => $uid,
+        'path'       => $relPrefix . $name,
+        'is_primary' => $isFirst,
+        'is_private' => (!empty($_POST['is_private']) ? 1 : 0),
+    ]);
     recompute_profile_complete($uid);
     $nowHave = $existing + 1;
     flash('success', profile_save_flash($uid, 'Photo uploaded (' . $nowHave . ' of ' . PROFILE_PHOTO_MAX . ')'));
@@ -1906,7 +2073,13 @@ $r->post('/profile/photos/{id}/delete', function ($a) {
     $uid = Auth::id();
     $row = DB::one('SELECT * FROM photos WHERE id = ? AND user_id = ?', [$a['id'], $uid]);
     if ($row) {
-        @unlink(__DIR__ . '/../public/uploads/' . $row['path']);
+        $rel = ltrim((string)$row['path'], '/');
+        if (str_starts_with($rel, 'uploads/')) $rel = substr($rel, 8);
+        $uploadsRoot = realpath(__DIR__ . '/../public/uploads');
+        $full = $uploadsRoot ? realpath($uploadsRoot . '/' . $rel) : false;
+        if ($full && $uploadsRoot && str_starts_with($full, $uploadsRoot) && is_file($full)) {
+            @unlink($full);
+        }
         DB::q('DELETE FROM photos WHERE id = ?', [$row['id']]);
         // If we just removed the primary, promote the oldest remaining photo.
         if ((int)$row['is_primary'] === 1) {
@@ -1941,9 +2114,12 @@ $r->get('/browse', function () {
 
     $me  = DB::one('SELECT * FROM profiles WHERE user_id = ?', [Auth::id()]);
     $opp = opposite_gender($me['gender'] ?? null);
+    $blocked = blocked_user_ids(Auth::id());
+    $blockFilter = $blocked ? 'u.id NOT IN (' . implode(',', array_map('intval', $blocked)) . ')' : null;
     // Show every active member — even those still finishing their bio. Cards flag
     // "in progress" profiles and gated actions ask the viewer to complete their own first.
-    $where  = ["u.status = 'active'", "u.role = 'member'", 'u.id != :me'];
+    $where  = ["u.status = 'active'", "u.role = 'member'", 'u.id != :me', "COALESCE(p.visibility, 'members') != 'hidden'"];
+    if ($blockFilter) $where[] = $blockFilter;
     $params = ['me' => Auth::id()];
 
     if ($opp) {
@@ -1997,7 +2173,8 @@ $r->get('/browse', function () {
     $prioritySelect = profile_priority_select_sql();
     $rows = DB::all("SELECT u.id, u.name, p.dob, p.gender, p.city, p.state, p.country, p.height_cm,
                             p.profession, p.education, p.about_me, p.religion, p.community, p.profile_complete,
-                            p.verified_tier, s.spiritual_path, s.guru,
+                            p.verified_tier, p.visibility, p.photo_privacy, p.hide_last_name,
+                            s.spiritual_path, s.guru,
                             {$prioritySelect}
                        FROM users u
                        JOIN profiles p ON p.user_id = u.id
@@ -2019,15 +2196,20 @@ $r->get('/browse', function () {
 // ------------------- MEMBER PROFILE VIEW -------------------
 $r->get('/member/{id}', function ($a) {
     Auth::require();
+    $meId = Auth::id();
     $targetId = (int) $a['id'];
-    if ($targetId === Auth::id()) {
+    if ($targetId === $meId) {
         redirect('/profile/edit');
+    }
+    if (!Auth::isAdmin() && is_blocked_between($meId, $targetId)) {
+        flash('error', 'This profile is not available.');
+        redirect('/browse');
     }
     // Viewer must finish their own bio before opening someone else's — otherwise the
     // other seeker has nothing to read back if they get curious. Browse can be
     // explored freely; the gate only kicks in when someone tries to *engage*.
-    $viewer = active_member_profile(Auth::id());
-    if (!$viewer || !(int)($viewer['profile_complete'] ?? 0)) {
+    $viewer = active_member_profile($meId);
+    if (!Auth::isAdmin() && (!$viewer || !(int)($viewer['profile_complete'] ?? 0))) {
         flash('error', 'Please complete your profile first so other seekers can learn about you too.');
         redirect('/profile/edit');
     }
@@ -2039,28 +2221,56 @@ $r->get('/member/{id}', function ($a) {
                     FROM users u JOIN profiles p ON p.user_id = u.id
                    WHERE u.id = ? AND u.role = 'member' AND u.status = 'active'", [$targetId]);
     if (!$u) { http_response_code(404); view('errors/404'); return; }
+
+    $interest = interest_between($meId, $targetId);
+    if (!Auth::isAdmin() && ($u['visibility'] ?? 'members') === 'hidden' && !$interest) {
+        flash('error', 'This profile is currently hidden by the member.');
+        redirect('/browse');
+    }
+
     $isComplete = (int)($u['profile_complete'] ?? 0) === 1;
     $sp = DB::one('SELECT * FROM spiritual_details WHERE user_id = ?', [$targetId]);
-    $photos = DB::all('SELECT * FROM photos WHERE user_id = ? ORDER BY is_primary DESC', [$targetId]);
-    DB::q('UPDATE profiles SET views = views + 1 WHERE user_id = ?', [$targetId]);
-    DB::insert('profile_views_log', [
-        'viewer_user_id' => Auth::id(),
-        'viewed_user_id' => $targetId,
-    ]);
-    $interest = interest_between(Auth::id(), $targetId);
-    $shortlisted = (bool) DB::val('SELECT 1 FROM shortlists WHERE user_id = ? AND target_user_id = ?', [Auth::id(), $targetId]);
+    $allPhotos = DB::all('SELECT * FROM photos WHERE user_id = ? ORDER BY is_primary DESC, id', [$targetId]);
+    $visiblePhotos = [];
+    $lockedPhotoCount = 0;
+    foreach ($allPhotos as $ph) {
+        if (can_view_photo_row($ph, $meId, $u)) {
+            $ph['view_url'] = member_photo_url($ph, $meId, $u);
+            $visiblePhotos[] = $ph;
+        } else {
+            $lockedPhotoCount++;
+        }
+    }
+    $photos = $visiblePhotos;
+
+    $viewerPlan = current_plan($meId);
+    $viewerIncognito = !empty($viewer['incognito_mode']) && plan_can($viewerPlan, 'incognito');
+    if (!$viewerIncognito && !Auth::isAdmin()) {
+        DB::q('UPDATE profiles SET views = views + 1 WHERE user_id = ?', [$targetId]);
+        DB::insert('profile_views_log', [
+            'viewer_user_id' => $meId,
+            'viewed_user_id' => $targetId,
+        ]);
+    }
+
+    $shortlisted = (bool) DB::val('SELECT 1 FROM shortlists WHERE user_id = ? AND target_user_id = ?', [$meId, $targetId]);
     $canMessage = $interest && $interest['status'] === 'accepted';
-    $viewerPlan = current_plan(Auth::id());
-    $contactUnlocked = contact_unlocked(Auth::id(), $targetId);
-    $contactsLeft = contacts_left(Auth::id(), $viewerPlan, current_subscription(Auth::id()));
+    $contactPermission = can_unlock_member_contact($meId, $u, $interest);
+    $contactUnlocked = contact_unlocked($meId, $targetId);
+    $contactsLeft = contacts_left($meId, $viewerPlan, current_subscription($meId));
     $targetBadge = membership_badge($targetId);
     $targetFeatured = is_featured($targetId);
     $targetBoosted = is_boosted($targetId);
+    $displayName = display_member_name($u, $meId, $targetId);
 
     // Compute previous and next profile IDs for swipe and quick switching (Jeevansathi style)
     $oppGender = opposite_gender($viewer['gender'] ?? null);
-    $browseWhere = ["u.status = 'active'", "u.role = 'member'", 'u.id != :me'];
-    $browseParams = ['me' => Auth::id()];
+    $blocked = blocked_user_ids($meId);
+    $browseWhere = ["u.status = 'active'", "u.role = 'member'", 'u.id != :me', "COALESCE(p.visibility, 'members') != 'hidden'"];
+    if ($blocked) {
+        $browseWhere[] = 'u.id NOT IN (' . implode(',', array_map('intval', $blocked)) . ')';
+    }
+    $browseParams = ['me' => $meId];
     if ($oppGender) {
         $browseWhere[] = 'p.gender = :opp';
         $browseParams['opp'] = $oppGender;
@@ -2075,9 +2285,9 @@ $r->get('/member/{id}', function ($a) {
                              ORDER BY u.id DESC LIMIT 1", $nextParams);
 
     view('member/show', compact(
-        'u','sp','photos','interest','shortlisted','canMessage','isComplete',
-        'viewerPlan','contactUnlocked','contactsLeft','targetBadge','targetFeatured','targetBoosted',
-        'prevId','nextId'
+        'u','sp','photos','lockedPhotoCount','interest','shortlisted','canMessage','isComplete',
+        'viewerPlan','contactUnlocked','contactPermission','contactsLeft','targetBadge','targetFeatured','targetBoosted',
+        'prevId','nextId','displayName'
     ));
 });
 
@@ -2127,6 +2337,10 @@ $r->post('/interest/send/{id}', function ($a) {
     $targetId = (int) $a['id'];
     if ($targetId === $uid) {
         flash('error', 'You cannot express interest in your own profile.');
+        redirect('/browse');
+    }
+    if (is_blocked_between($uid, $targetId)) {
+        flash('error', 'This profile is not available.');
         redirect('/browse');
     }
 
@@ -2200,6 +2414,10 @@ $r->post('/interest/{id}/accept', function ($a) {
         flash('error', 'That interest is no longer pending.');
         redirect('/interests');
     }
+    if (is_blocked_between(Auth::id(), (int)$interest['sender_id'])) {
+        flash('error', 'This profile is not available.');
+        redirect('/interests');
+    }
     DB::update('interests', ['status' => 'accepted'], ['id' => $interest['id']]);
     flash('success', 'Interest accepted. You can now message each other.');
     redirect('/messages/' . (int)$interest['sender_id']);
@@ -2213,20 +2431,23 @@ $r->post('/interest/{id}/decline', function ($a) {
 
 $r->get('/interests', function () {
     Auth::require();
-    $received = DB::all("SELECT i.*, u.name, p.dob, p.city, p.profession, p.verified_tier
+    $uid = Auth::id();
+    $blocked = blocked_user_ids($uid);
+    $blockFilter = $blocked ? ' AND u.id NOT IN (' . implode(',', array_map('intval', $blocked)) . ')' : '';
+    $received = DB::all("SELECT i.*, u.name, p.dob, p.city, p.profession, p.verified_tier, p.hide_last_name
                          FROM interests i
                          JOIN users u ON u.id = i.sender_id
                          JOIN profiles p ON p.user_id = u.id
                         WHERE i.receiver_id = ?
-                          AND u.role = 'member' AND u.status = 'active'
-                     ORDER BY i.created_at DESC", [Auth::id()]);
-    $sent     = DB::all("SELECT i.*, u.name, p.dob, p.city, p.profession, p.verified_tier
+                          AND u.role = 'member' AND u.status = 'active'{$blockFilter}
+                     ORDER BY i.created_at DESC", [$uid]);
+    $sent     = DB::all("SELECT i.*, u.name, p.dob, p.city, p.profession, p.verified_tier, p.hide_last_name
                          FROM interests i
                          JOIN users u ON u.id = i.receiver_id
                          JOIN profiles p ON p.user_id = u.id
                         WHERE i.sender_id = ?
-                          AND u.role = 'member' AND u.status = 'active'
-                     ORDER BY i.created_at DESC", [Auth::id()]);
+                          AND u.role = 'member' AND u.status = 'active'{$blockFilter}
+                     ORDER BY i.created_at DESC", [$uid]);
     view('member/interests', compact('received','sent'));
 });
 
@@ -2235,6 +2456,10 @@ $r->post('/shortlist/{id}', function ($a) {
     Auth::require();
     $targetId = (int) $a['id'];
     if ($targetId === Auth::id()) redirect('/browse');
+    if (is_blocked_between(Auth::id(), $targetId)) {
+        flash('error', 'This profile is not available.');
+        redirect('/browse');
+    }
     if (!active_member_profile($targetId)) {
         flash('error', 'This profile is not available.');
         redirect('/browse');
@@ -2256,12 +2481,16 @@ $r->post('/shortlist/{id}', function ($a) {
 
 $r->get('/shortlist', function () {
     Auth::require();
-    $rows = DB::all("SELECT u.id, u.name, p.dob, p.city, p.profession, p.about_me, p.height_cm, p.verified_tier, s.spiritual_path
+    $uid = Auth::id();
+    $blocked = blocked_user_ids($uid);
+    $blockFilter = $blocked ? ' AND u.id NOT IN (' . implode(',', array_map('intval', $blocked)) . ')' : '';
+    $rows = DB::all("SELECT u.id, u.name, p.dob, p.city, p.profession, p.about_me, p.height_cm, p.verified_tier,
+                            p.visibility, p.photo_privacy, p.hide_last_name, s.spiritual_path
                      FROM shortlists sh
                      JOIN users u ON u.id = sh.target_user_id
                 LEFT JOIN profiles p ON p.user_id = u.id
                 LEFT JOIN spiritual_details s ON s.user_id = u.id
-                    WHERE sh.user_id = ? ORDER BY sh.created_at DESC", [Auth::id()]);
+                    WHERE sh.user_id = ?{$blockFilter} ORDER BY sh.created_at DESC", [$uid]);
     view('member/shortlist', ['rows' => $rows]);
 });
 
@@ -2274,6 +2503,10 @@ $r->get('/messages', function () {
 $r->get('/messages/{id}', function ($a) {
     Auth::require();
     $otherId = (int) $a['id'];
+    if (is_blocked_between(Auth::id(), $otherId)) {
+        flash('error', 'This conversation is unavailable.');
+        redirect('/messages');
+    }
     $other = active_member_profile($otherId);
     if (!$other) {
         // Sender's account may be paused, blocked or missing a profile row — don't dead-end
@@ -2297,6 +2530,10 @@ $r->get('/messages/{id}', function ($a) {
 $r->post('/messages/{id}', function ($a) {
     Auth::require();
     $otherId = (int) $a['id'];
+    if (is_blocked_between(Auth::id(), $otherId)) {
+        flash('error', 'This conversation is unavailable.');
+        redirect('/messages');
+    }
     if (!active_member_profile($otherId)) {
         flash('error', 'That member is no longer available for chat.');
         redirect('/messages');
@@ -2319,10 +2556,25 @@ $r->post('/messages/{id}', function ($a) {
     redirect('/messages/' . $otherId);
 });
 
-// ------------------- ACCOUNT SETTINGS -------------------
+// ------------------- ACCOUNT SETTINGS & PRIVACY -------------------
 $r->get('/settings', function () {
     Auth::require();
-    view('member/settings');
+    $uid = Auth::id();
+    $profile = DB::one('SELECT * FROM profiles WHERE user_id = ?', [$uid]) ?: [];
+    $plan = current_plan($uid);
+    $blockedUsers = [];
+    try {
+        $blockedUsers = DB::all(
+            "SELECT b.blocked_user_id AS id, b.created_at AS blocked_at, u.name, p.city, p.hide_last_name
+               FROM blocked_users b
+               JOIN users u ON u.id = b.blocked_user_id
+          LEFT JOIN profiles p ON p.user_id = u.id
+              WHERE b.user_id = ?
+           ORDER BY b.created_at DESC",
+            [$uid]
+        );
+    } catch (Throwable $e) {}
+    view('member/settings', compact('profile', 'plan', 'blockedUsers'));
 });
 
 $r->post('/settings', function () {
@@ -2337,4 +2589,54 @@ $r->post('/settings', function () {
         flash('success','Account updated.');
     }
     redirect('/settings');
+});
+
+$r->post('/settings/privacy', function () {
+    Auth::require();
+    $uid = Auth::id();
+    $plan = current_plan($uid);
+
+    $vis = $_POST['visibility'] ?? 'members';
+    if (!in_array($vis, ['public', 'members', 'hidden'], true)) {
+        $vis = 'members';
+    }
+    $photoPrivacy = ($_POST['photo_privacy'] ?? 'all_members') === 'accepted_only' ? 'accepted_only' : 'all_members';
+    $contactPrivacy = $_POST['contact_privacy'] ?? 'paid_members';
+    if (!in_array($contactPrivacy, ['paid_members', 'accepted_only', 'hidden'], true)) {
+        $contactPrivacy = 'paid_members';
+    }
+
+    $sharePhone = isset($_POST['share_phone']) ? 1 : 0;
+    $shareEmail = isset($_POST['share_email']) ? 1 : 0;
+    $hideLastName = isset($_POST['hide_last_name']) ? 1 : 0;
+
+    $wantIncognito = isset($_POST['incognito_mode']) ? 1 : 0;
+    $canIncognito = plan_can($plan, 'incognito');
+    $incognitoMode = ($wantIncognito && $canIncognito) ? 1 : 0;
+
+    $privacyData = [
+        'visibility'      => $vis,
+        'photo_privacy'   => $photoPrivacy,
+        'contact_privacy' => $contactPrivacy,
+        'share_phone'     => $sharePhone,
+        'share_email'     => $shareEmail,
+        'hide_last_name'  => $hideLastName,
+        'incognito_mode'  => $incognitoMode,
+    ];
+
+    if (DB::val('SELECT id FROM profiles WHERE user_id = ?', [$uid])) {
+        DB::update('profiles', $privacyData, ['user_id' => $uid]);
+    } else {
+        $privacyData['user_id'] = $uid;
+        DB::insert('profiles', $privacyData);
+    }
+
+    sync_member_photo_storage($uid);
+
+    if ($wantIncognito && !$canIncognito) {
+        flash('success', 'Core privacy settings saved! Note: Incognito Browsing requires Soul Elite or Eternal Premium.');
+    } else {
+        flash('success', 'Your privacy settings have been updated.');
+    }
+    redirect('/settings#privacy');
 });

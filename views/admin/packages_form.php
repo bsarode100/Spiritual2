@@ -54,6 +54,7 @@ $checked = fn(string $key, int $default = 0) => ((int)($pkg[$key] ?? $default) =
         <label><input type="checkbox" name="see_who_viewed" value="1" <?= $checked('see_who_viewed') ?>> See who viewed profile</label>
         <label><input type="checkbox" name="see_who_shortlisted" value="1" <?= $checked('see_who_shortlisted') ?>> See who shortlisted you</label>
         <label><input type="checkbox" name="premium_badge" value="1" <?= $checked('premium_badge') ?>> Premium membership badge</label>
+        <label><input type="checkbox" name="incognito_browsing" value="1" <?= $checked('incognito_browsing') ?>> Incognito browsing (hide from Visitors list)</label>
         <label><input type="checkbox" name="always_featured" value="1" <?= $checked('always_featured') ?>> Always featured while active</label>
         <label><input type="checkbox" name="highlighted" value="1" <?= $checked('highlighted') ?>> Highlight on pricing page</label>
         <label><input type="checkbox" name="is_active" value="1" <?= $checked('is_active', 1) ?>> Show on website</label>

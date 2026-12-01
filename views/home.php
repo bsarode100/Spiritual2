@@ -351,11 +351,22 @@
             <p class="lead">A few sincere seekers who have recently joined our sangha. Discover profiles, explore compatibility, and begin a meaningful connection.</p>
         </div>
         <div class="profiles-grid">
-            <?php foreach (array_slice($featured, 0, 6) as $m):
-                $age = age_from_dob($m['dob']); ?>
+            <?php $homeViewerId = Auth::check() ? Auth::id() : null;
+            foreach (array_slice($featured, 0, 6) as $m):
+                $age = age_from_dob($m['dob']);
+                $mName = display_member_name($m, $homeViewerId, (int)$m['id']);
+                $av = member_avatar_info($m, $homeViewerId, (int)$m['id']); ?>
                 <article class="profile-card">
                     <div class="profile-photo">
-                        <img src="<?= e(avatar_url($m)) ?>" alt="<?= e($m['name']) ?>" loading="lazy">
+                        <?php if (!empty($av['locked'])): ?>
+                            <div class="photo-locked-box">
+                                <span class="lock-icon">🔒</span>
+                                <strong>Photo Protected</strong>
+                                <span>Visible to accepted matches</span>
+                            </div>
+                        <?php else: ?>
+                            <img src="<?= e($av['url']) ?>" alt="<?= e($mName) ?>" loading="lazy">
+                        <?php endif; ?>
                         <div class="photo-gradient-overlay"></div>
                         
                         <!-- Top Badges -->
@@ -375,7 +386,7 @@
                         <!-- Floating Info Overlay at bottom of photo -->
                         <div class="photo-bottom-info">
                             <div class="photo-name-row">
-                                <h3 class="photo-name"><?= e($m['name']) ?><?php if ($age): ?>, <?= $age ?><?php endif; ?></h3>
+                                <h3 class="photo-name"><?= e($mName) ?><?php if ($age): ?>, <?= $age ?><?php endif; ?></h3>
                                 <?= verified_badge($m['verified_tier'] ?? null, 'sm') ?>
                             </div>
                             <div class="photo-sub">

@@ -313,6 +313,7 @@ function admin_pkg_data(): array {
         'unlimited_photos' => isset($_POST['unlimited_photos']) ? 1 : 0,
         'unlimited_search' => isset($_POST['unlimited_search']) ? 1 : 0,
         'premium_badge'  => isset($_POST['premium_badge']) ? 1 : 0,
+        'incognito_browsing' => isset($_POST['incognito_browsing']) ? 1 : 0,
         'match_suggestions' => trim($_POST['match_suggestions'] ?? 'Basic') ?: 'Basic',
         'support_tier'   => trim($_POST['support_tier'] ?? 'Email') ?: 'Email',
         'features'       => $_POST['features'] ?? '',

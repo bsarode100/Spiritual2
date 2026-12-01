@@ -21,7 +21,7 @@
             <?php else: foreach ($threads as $t): $isActive = (int)$t['other_id'] === (int)$other['id']; ?>
                 <a href="/messages/<?= (int)$t['other_id'] ?>" class="msg-thread <?= $isActive ? 'is-active' : '' ?>">
                     <div class="flex-between" style="gap: .6rem;">
-                        <h4 style="margin:0;"><?= e($t['other_name']) ?></h4>
+                        <h4 style="margin:0;"><?= e(display_member_name(['id' => $t['other_id'], 'name' => $t['other_name'], 'hide_last_name' => $t['other_hide_last_name'] ?? 0], $me, (int)$t['other_id'])) ?></h4>
                         <?php if ((int)$t['unread'] > 0 && !$isActive): ?>
                             <span class="pill red" style="font-size: .7rem; padding: .15rem .55rem;"><?= (int)$t['unread'] ?></span>
                         <?php endif; ?>
@@ -45,7 +45,7 @@
 
                 <div class="chat-head-info">
                     <h3 class="chat-name">
-                        <a href="/member/<?= (int)$other['id'] ?>"><?= e($other['name']) ?></a>
+                        <a href="/member/<?= (int)$other['id'] ?>"><?= e(display_member_name($other, $me, (int)$other['id'])) ?></a>
                     </h3>
                     <div class="chat-status">
                         <?php $meta = array_filter([$other['profession'] ?? null, $other['city'] ?? null]); ?>

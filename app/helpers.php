@@ -476,7 +476,9 @@ function active_member_profile(int $userId): ?array {
     // so the meta line ("Software Engineer · Pune") renders instead of a lonely divider.
     return DB::one(
         "SELECT u.id, u.name, u.email, u.phone, u.role, u.status,
-                p.gender, p.dob, p.city, p.state, p.country, p.profession, p.profile_complete
+                p.gender, p.dob, p.city, p.state, p.country, p.profession, p.profile_complete,
+                p.visibility, p.contact_privacy, p.share_phone, p.share_email,
+                p.photo_privacy, p.hide_last_name, p.incognito_mode
            FROM users u
            JOIN profiles p ON p.user_id = u.id
           WHERE u.id = ? AND u.role = 'member' AND u.status = 'active'",
@@ -520,9 +522,12 @@ function can_message_member(int $userId, int $otherId): bool {
 // message preview and unread count from the other side. Shared by the inbox
 // page and the in-chat sidebar so both stay consistent.
 function message_threads(int $userId): array {
+    $blocked = blocked_user_ids($userId);
+    $blockFilter = $blocked ? ' AND u.id NOT IN (' . implode(',', array_map('intval', $blocked)) . ')' : '';
     return DB::all("SELECT
                       CASE WHEN i.sender_id = :u_case THEN i.receiver_id ELSE i.sender_id END AS other_id,
                       u.name AS other_name,
+                      p.hide_last_name AS other_hide_last_name,
                       p.city AS other_city,
                       p.profession AS other_profession,
                       (SELECT body FROM messages mx
@@ -544,6 +549,7 @@ function message_threads(int $userId): array {
                     WHERE i.status = 'accepted'
                       AND (i.sender_id = :u_sender OR i.receiver_id = :u_receiver)
                       AND u.role = 'member' AND u.status = 'active'
+                      {$blockFilter}
                     ORDER BY COALESCE(last_at, i.updated_at) DESC", [
         'u_case' => $userId,
         'u_body_sender' => $userId,
@@ -637,6 +643,9 @@ function plan_can(array $plan, string $capability): bool {
         'view_contacts'      => (int)($plan['contacts_limit'] ?? 0) !== 0
                                 || (int)($plan['price'] ?? 0) > 0,
         'premium_badge'      => (bool)($plan['premium_badge'] ?? 0),
+        'incognito'          => array_key_exists('incognito_browsing', $plan)
+                                ? (bool)$plan['incognito_browsing']
+                                : in_array($plan['slug'] ?? '', ['soul_elite', 'eternal'], true),
         default              => false,
     };
 }
@@ -1030,10 +1039,255 @@ function verified_badge(?string $tier, string $extra = ''): string {
 }
 
 function avatar_url(array $user): string {
-    $p = primary_photo((int)($user['id'] ?? 0));
-    if ($p) return upload_url($p);
-    $seed = urlencode($user['name'] ?? 'Seeker');
+    $uid = (int)($user['id'] ?? $user['user_id'] ?? 0);
+    $viewerId = Auth::check() ? Auth::id() : null;
+    if ($uid > 0) {
+        $info = member_avatar_info($user, $viewerId, $uid);
+        if (!empty($info['url'])) {
+            return $info['url'];
+        }
+    }
+    $seed = urlencode(display_member_name($user, $viewerId, $uid));
     return "https://api.dicebear.com/9.x/initials/svg?seed={$seed}&backgroundColor=D99420,D46A76,933D47&textColor=FFFDF9";
+}
+
+// ---------------------------------------------------------------------------
+// Member Privacy, Photo Protection, Contact Control & Blocking Helpers
+// ---------------------------------------------------------------------------
+
+function blocked_user_ids(int $userId): array {
+    static $cache = [];
+    if ($userId <= 0) return [];
+    if (isset($cache[$userId])) return $cache[$userId];
+    try {
+        $rows = DB::all(
+            'SELECT user_id, blocked_user_id FROM blocked_users WHERE user_id = ? OR blocked_user_id = ?',
+            [$userId, $userId]
+        );
+        $ids = [];
+        foreach ($rows as $r) {
+            $other = ((int)$r['user_id'] === $userId) ? (int)$r['blocked_user_id'] : (int)$r['user_id'];
+            if ($other > 0 && $other !== $userId) {
+                $ids[$other] = $other;
+            }
+        }
+        return $cache[$userId] = array_values($ids);
+    } catch (Throwable $e) {
+        return $cache[$userId] = [];
+    }
+}
+
+function is_blocked_between(int $userA, int $userB): bool {
+    if ($userA <= 0 || $userB <= 0 || $userA === $userB) return false;
+    return in_array($userB, blocked_user_ids($userA), true);
+}
+
+function display_member_name(array $member, ?int $viewerId = null, ?int $memberId = null): string {
+    $fullName = trim((string)($member['name'] ?? $member['other_name'] ?? 'Seeker'));
+    if ($fullName === '') return 'Seeker';
+
+    $targetId = $memberId ?? (int)($member['id'] ?? $member['user_id'] ?? $member['other_id'] ?? 0);
+    if (($viewerId !== null && $viewerId === $targetId) || Auth::isAdmin()) {
+        return $fullName;
+    }
+
+    $hideLast = !empty($member['hide_last_name']);
+    if (!$hideLast && $targetId > 0 && !array_key_exists('hide_last_name', $member)) {
+        try {
+            $hideLast = (bool) DB::val('SELECT hide_last_name FROM profiles WHERE user_id = ?', [$targetId]);
+        } catch (Throwable $e) {
+            $hideLast = false;
+        }
+    }
+    if (!$hideLast) {
+        return $fullName;
+    }
+
+    if ($viewerId !== null && $targetId > 0 && accepted_interest_between($viewerId, $targetId)) {
+        return $fullName;
+    }
+
+    $parts = preg_split('/\s+/', $fullName, -1, PREG_SPLIT_NO_EMPTY);
+    if (!$parts || count($parts) === 1) {
+        return $fullName;
+    }
+    $first = $parts[0];
+    $lastInitial = mb_strtoupper(mb_substr(end($parts), 0, 1));
+    return $lastInitial !== '' ? ($first . ' ' . $lastInitial . '.') : $first;
+}
+
+function ensure_private_photo_dir(): string {
+    $dir = $GLOBALS['CFG']['uploads']['private_dir'] ?? (__DIR__ . '/../public/uploads/private');
+    if (!is_dir($dir)) {
+        @mkdir($dir, 0770, true);
+    }
+    $htaccess = rtrim($dir, '/\\') . '/.htaccess';
+    if (!is_file($htaccess)) {
+        @file_put_contents($htaccess, "Require all denied\n");
+    }
+    return $dir;
+}
+
+function sync_member_photo_storage(int $userId): void {
+    $photoPrivacy = 'all_members';
+    try {
+        $photoPrivacy = (string)(DB::val('SELECT photo_privacy FROM profiles WHERE user_id = ?', [$userId]) ?: 'all_members');
+    } catch (Throwable $e) {}
+
+    $avatarDir  = rtrim($GLOBALS['CFG']['uploads']['avatar_dir']  ?? (__DIR__ . '/../public/uploads/avatars'), '/\\');
+    $privateDir = rtrim(ensure_private_photo_dir(), '/\\');
+    if (!is_dir($avatarDir)) @mkdir($avatarDir, 0775, true);
+
+    $photos = DB::all('SELECT id, path, is_private FROM photos WHERE user_id = ?', [$userId]);
+    foreach ($photos as $ph) {
+        $rel = ltrim((string)$ph['path'], '/');
+        if (str_starts_with($rel, 'uploads/')) $rel = substr($rel, 8);
+        $base = basename($rel);
+        if ($base === '' || $base === '.' || $base === '..') continue;
+
+        $wantPrivate = ($photoPrivacy === 'accepted_only') || !empty($ph['is_private']);
+        $targetRel = ($wantPrivate ? 'private/' : 'avatars/') . $base;
+        $srcFull   = __DIR__ . '/../public/uploads/' . $rel;
+        $dstFull   = ($wantPrivate ? $privateDir : $avatarDir) . '/' . $base;
+
+        if ($srcFull !== $dstFull && is_file($srcFull)) {
+            if (@rename($srcFull, $dstFull)) {
+                DB::update('photos', ['path' => $targetRel], ['id' => $ph['id']]);
+            }
+        } elseif ($rel !== $targetRel && is_file($dstFull)) {
+            DB::update('photos', ['path' => $targetRel], ['id' => $ph['id']]);
+        }
+    }
+}
+
+function can_view_member_photos(int $ownerId, ?int $viewerId = null, ?array $ownerProfile = null): bool {
+    if (($viewerId !== null && $viewerId === $ownerId) || Auth::isAdmin()) {
+        return true;
+    }
+    if ($viewerId !== null && is_blocked_between($viewerId, $ownerId)) {
+        return false;
+    }
+    if ($ownerProfile === null) {
+        $ownerProfile = DB::one('SELECT visibility, photo_privacy FROM profiles WHERE user_id = ?', [$ownerId]) ?: [];
+    }
+    $visibility   = $ownerProfile['visibility'] ?? 'members';
+    $photoPrivacy = $ownerProfile['photo_privacy'] ?? 'all_members';
+
+    if ($viewerId === null && $visibility !== 'public') {
+        return false;
+    }
+    if ($viewerId !== null && $visibility === 'hidden' && !interest_between($viewerId, $ownerId)) {
+        return false;
+    }
+    if ($photoPrivacy === 'accepted_only') {
+        return $viewerId !== null && (bool) accepted_interest_between($viewerId, $ownerId);
+    }
+    return true;
+}
+
+function can_view_photo_row(array $photoRow, ?int $viewerId = null, ?array $ownerProfile = null): bool {
+    $ownerId = (int)($photoRow['user_id'] ?? 0);
+    if ($ownerId <= 0) return false;
+    if (($viewerId !== null && $viewerId === $ownerId) || Auth::isAdmin()) {
+        return true;
+    }
+    if ($viewerId !== null && is_blocked_between($viewerId, $ownerId)) {
+        return false;
+    }
+    if ($ownerProfile === null) {
+        $ownerProfile = DB::one('SELECT visibility, photo_privacy FROM profiles WHERE user_id = ?', [$ownerId]) ?: [];
+    }
+    $visibility   = $ownerProfile['visibility'] ?? 'members';
+    $photoPrivacy = $ownerProfile['photo_privacy'] ?? 'all_members';
+    $isPrivateRow = !empty($photoRow['is_private']) || str_starts_with(ltrim((string)($photoRow['path'] ?? ''), '/'), 'private/');
+
+    if ($viewerId === null && $visibility !== 'public') {
+        return false;
+    }
+    if ($viewerId !== null && $visibility === 'hidden' && !interest_between($viewerId, $ownerId)) {
+        return false;
+    }
+    if ($photoPrivacy === 'accepted_only' || $isPrivateRow) {
+        return $viewerId !== null && (bool) accepted_interest_between($viewerId, $ownerId);
+    }
+    return true;
+}
+
+function member_photo_url(array $photoRow, ?int $viewerId = null, ?array $ownerProfile = null): ?string {
+    if (!can_view_photo_row($photoRow, $viewerId, $ownerProfile)) {
+        return null;
+    }
+    $rel = ltrim((string)($photoRow['path'] ?? ''), '/');
+    if ($rel === '') return null;
+    if (str_starts_with($rel, 'private/') || !empty($photoRow['is_private'])) {
+        return '/media/photo/' . (int)$photoRow['id'];
+    }
+    return upload_url($rel);
+}
+
+function member_avatar_info(array $member, ?int $viewerId = null, ?int $memberId = null): array {
+    $targetId = $memberId ?? (int)($member['id'] ?? $member['user_id'] ?? $member['other_id'] ?? 0);
+    $displayName = display_member_name($member, $viewerId, $targetId);
+    $fallback = "https://api.dicebear.com/9.x/initials/svg?seed=" . urlencode($displayName) . "&backgroundColor=D99420,D46A76,933D47&textColor=FFFDF9";
+
+    if ($targetId <= 0) {
+        return ['url' => $fallback, 'locked' => false, 'has_photo' => false];
+    }
+
+    $photo = DB::one('SELECT id, user_id, path, is_private FROM photos WHERE user_id = ? ORDER BY is_primary DESC, id ASC LIMIT 1', [$targetId]);
+    if (!$photo) {
+        return ['url' => $fallback, 'locked' => false, 'has_photo' => false];
+    }
+
+    $ownerProfile = null;
+    if (array_key_exists('visibility', $member) && array_key_exists('photo_privacy', $member)) {
+        $ownerProfile = $member;
+    }
+    $url = member_photo_url($photo, $viewerId, $ownerProfile);
+    if ($url === null) {
+        return ['url' => null, 'locked' => true, 'has_photo' => true];
+    }
+    return ['url' => $url, 'locked' => false, 'has_photo' => true];
+}
+
+function can_unlock_member_contact(int $viewerId, array $targetProfile, ?array $interest = null): array {
+    $targetId = (int)($targetProfile['id'] ?? $targetProfile['user_id'] ?? 0);
+    if ($viewerId === $targetId) {
+        return ['allowed' => true, 'reason' => '', 'show_phone' => true, 'show_email' => true];
+    }
+
+    $contactPrivacy = $targetProfile['contact_privacy'] ?? 'paid_members';
+    $sharePhone = array_key_exists('share_phone', $targetProfile) ? ((int)$targetProfile['share_phone'] === 1) : true;
+    $shareEmail = array_key_exists('share_email', $targetProfile) ? ((int)$targetProfile['share_email'] === 1) : true;
+
+    if ($contactPrivacy === 'hidden' || (!$sharePhone && !$shareEmail)) {
+        return [
+            'allowed'    => false,
+            'reason'     => 'This member keeps phone and email private. Connect via in-app messages once your interest is accepted.',
+            'show_phone' => false,
+            'show_email' => false,
+        ];
+    }
+
+    if ($contactPrivacy === 'accepted_only') {
+        $accepted = ($interest && ($interest['status'] ?? '') === 'accepted')
+            || ($targetId > 0 && accepted_interest_between($viewerId, $targetId));
+        if (!$accepted) {
+            return [
+                'allowed'    => false,
+                'reason'     => 'Contact details are visible only to accepted matches. Send an interest to connect first.',
+                'show_phone' => $sharePhone,
+                'show_email' => $shareEmail,
+            ];
+        }
+    }
+
+    return [
+        'allowed'    => true,
+        'reason'     => '',
+        'show_phone' => $sharePhone,
+        'show_email' => $shareEmail,
+    ];
 }
 
 function slugify(string $s): string {
