@@ -283,14 +283,14 @@ $canUnlockContact = plan_can($viewerPlan, 'view_contacts') && ($contactsLeft ===
             <h3 style="margin:0; font-size:1.2rem; color:var(--c-ink);">Report Profile / Safety Concern</h3>
             <button type="button" onclick="document.getElementById('reportProfileModal').style.display='none';" style="background:none; border:none; font-size:1.5rem; cursor:pointer; color:var(--c-muted); line-height:1;">&times;</button>
         </div>
-        <p style="font-size:0.88rem; color:var(--c-muted); margin-bottom:1.25rem;">
+        <p style="font-size:0.94rem; color:var(--c-muted); margin-bottom:1.25rem;">
             SpiritualShaadi takes user trust and child protection very seriously. Reports involving child safety, underage accounts, or exploitation are prioritized immediately.
         </p>
         <form method="post" action="/member/<?= (int)$u['id'] ?>/report">
             <?= csrf_field() ?>
             <div style="margin-bottom:1rem;">
-                <label style="display:block; font-weight:600; font-size:0.88rem; margin-bottom:0.4rem;">Reason for Report *</label>
-                <select name="category" required style="width:100%; padding:0.6rem; border:1px solid var(--c-border); border-radius:6px; font-size:0.9rem;">
+                <label style="display:block; font-weight:600; font-size:0.94rem; margin-bottom:0.4rem;">Reason for Report *</label>
+                <select name="category" required style="width:100%; padding:0.7rem; border:1px solid var(--c-line); border-radius:8px; font-size:1rem;">
                     <option value="child_safety">🚨 Child Safety / Underage Concern (Zero Tolerance)</option>
                     <option value="inappropriate_content">Inappropriate / Obscene Photos or Content</option>
                     <option value="harassment">Harassment or Abusive Behavior</option>
@@ -300,8 +300,8 @@ $canUnlockContact = plan_can($viewerPlan, 'view_contacts') && ($contactsLeft ===
                 </select>
             </div>
             <div style="margin-bottom:1.25rem;">
-                <label style="display:block; font-weight:600; font-size:0.88rem; margin-bottom:0.4rem;">Details (Optional)</label>
-                <textarea name="details" rows="3" placeholder="Please describe your concern so our safety team can investigate..." style="width:100%; padding:0.6rem; border:1px solid var(--c-border); border-radius:6px; font-size:0.9rem; font-family:inherit;"></textarea>
+                <label style="display:block; font-weight:600; font-size:0.94rem; margin-bottom:0.4rem;">Details (Optional)</label>
+                <textarea name="details" rows="3" placeholder="Please describe your concern so our safety team can investigate..." style="width:100%; padding:0.7rem; border:1px solid var(--c-line); border-radius:8px; font-size:1rem; font-family:inherit;"></textarea>
             </div>
             <div style="display:flex; justify-content:flex-end; gap:0.75rem;">
                 <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('reportProfileModal').style.display='none';">Cancel</button>

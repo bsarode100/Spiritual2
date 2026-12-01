@@ -182,22 +182,26 @@ $playStoreUrl = 'https://play.google.com/store/apps/details?id=com.spiritualshaa
 }
 @media (max-width: 480px) {
     .ss-banner-inner {
-        padding: 6px 10px;
-        gap: 8px;
+        padding: 9px 12px;
+        gap: 10px;
     }
     .ss-banner-icon {
-        width: 34px;
-        height: 34px;
+        width: 40px;
+        height: 40px;
     }
     .ss-banner-title {
-        font-size: 12.5px;
+        font-size: 14.5px;
     }
     .ss-banner-subtitle {
-        font-size: 10.5px;
+        font-size: 12px;
     }
     .ss-banner-cta {
-        padding: 5px 11px;
-        font-size: 11px;
+        padding: 8px 14px;
+        font-size: 12px;
+    }
+    .ss-banner-close {
+        width: 34px;
+        height: 34px;
     }
 }
 </style>

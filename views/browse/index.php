@@ -23,7 +23,7 @@ $popularPaths = [
             </span>
             <h1 style="margin: 0;">Browse Seekers <span style="color: var(--c-muted); font-size: 1.1rem; font-weight: 500;">(<?= number_format($total) ?> souls)</span></h1>
         </div>
-        <div style="display: flex; gap: .6rem;">
+        <div style="display: flex; gap: .6rem; flex-wrap: wrap;">
             <a href="/dashboard" class="btn btn-ghost btn-sm">Dashboard</a>
             <a href="/packages" class="btn btn-primary btn-sm">Membership Plans</a>
         </div>

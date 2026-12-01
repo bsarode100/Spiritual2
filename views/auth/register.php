@@ -65,7 +65,7 @@
     <div class="field">
         <label>Email Address <span class="text-danger">*</span></label>
         <input type="email" name="email" required placeholder="you@example.com" autocomplete="email">
-        <span class="field-help" style="font-size: .8rem; color: var(--c-muted);">We'll send a 6-digit verification code to this email.</span>
+        <span class="field-help" style="font-size: .88rem; color: var(--c-muted);">We'll send a 6-digit verification code to this email.</span>
     </div>
 
     <div class="field">
@@ -80,15 +80,15 @@
         <label>Choose a Password <span class="text-danger">*</span></label>
         <input type="password" name="password" id="reg-password" required minlength="6" placeholder="At least 6 characters" autocomplete="new-password">
         <div class="flex-between mt-1">
-            <span class="field-help" style="font-size: .8rem; color: var(--c-muted);">At least 6 characters.</span>
-            <label class="show-password-label" style="font-size: .82rem; cursor: pointer; display: flex; align-items: center; gap: .3rem;">
+            <span class="field-help" style="font-size: .88rem; color: var(--c-muted);">At least 6 characters.</span>
+            <label class="show-password-label" style="font-size: .9rem; cursor: pointer; display: flex; align-items: center; gap: .35rem;">
                 <input type="checkbox" class="show-password-checkbox" data-target="reg-password">
                 <span>Show</span>
             </label>
         </div>
     </div>
 
-    <label style="display: flex; gap: .6rem; align-items: flex-start; margin: 1.25rem 0 1.5rem; font-size: .88rem; color: var(--c-ink-soft); line-height: 1.45; cursor: pointer;">
+    <label style="display: flex; gap: .6rem; align-items: flex-start; margin: 1.25rem 0 1.5rem; font-size: .92rem; color: var(--c-ink-soft); line-height: 1.5; cursor: pointer;">
         <input type="checkbox" name="agree" value="1" required style="margin-top: .2rem; flex-shrink: 0;">
         <span>
             I am at least 18 years old and I agree to the

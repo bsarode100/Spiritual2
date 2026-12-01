@@ -22,7 +22,8 @@
     --c-lavender-dark:  #6D5980;
 
     /* Muted Saffron & Golden Accents */
-    --c-saffron:        #F6C177; /* Exact Saffron #F6C177 from kit */
+    --c-saffron:        #F6C177; /* Exact Saffron #F6C177 from kit (borders, dark-bg, glows) */
+    --c-saffron-text:   #B86B0A; /* High-contrast Saffron/Amber for readable text on light surfaces */
     --c-gold:           #E5A534;
     --c-gold-light:     #FDF4E3;
     --c-gold-glow:      rgba(246, 193, 119, 0.28);
@@ -31,7 +32,7 @@
     --c-plum:           #482E63;
     --c-ink:            #482E63; /* Primary Plum for all important text & headings */
     --c-ink-soft:       #5C4372; /* Secondary text with plum undertone */
-    --c-muted:          #8A739E; /* Muted metadata */
+    --c-muted:          #6C5582; /* Accessible WCAG-AA muted metadata */
     --c-line:           #EFE4D6; /* Soft natural border */
     --c-line-soft:      rgba(239, 228, 214, 0.65);
     --c-card:           #FFFFFF;
@@ -79,6 +80,10 @@
 html {
     scroll-behavior: smooth;
     overscroll-behavior-y: none;
+    overflow-x: clip;
+    max-width: 100%;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
 }
 
 body {
@@ -92,7 +97,8 @@ body {
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     position: relative;
-    overflow-x: hidden;
+    overflow-x: clip;
+    max-width: 100%;
 }
 
 /* Fixed ambient aurora background glows (Himalayan morning meditation light) */
@@ -149,7 +155,7 @@ a {
     transition: var(--tr-fast);
 }
 a:hover {
-    color: var(--c-saffron);
+    color: var(--c-saffron-text);
 }
 
 /* Headings with Cormorant Garamond Editorial Elegance */
@@ -183,7 +189,7 @@ p {
 .om {
     font-family: var(--f-display);
     font-weight: 600;
-    color: var(--c-saffron);
+    color: var(--c-saffron-text);
     letter-spacing: 0.05em;
 }
 
@@ -192,10 +198,10 @@ p {
     align-items: center;
     justify-content: center;
     margin: 1.4rem auto;
-    color: var(--c-saffron);
+    color: var(--c-saffron-text);
     font-size: 1.3rem;
     gap: 1rem;
-    opacity: 0.85;
+    opacity: 0.9;
 }
 .deco-divider::before,
 .deco-divider::after {
@@ -283,7 +289,7 @@ p {
 }
 .btn-ghost:hover {
     background: rgba(255, 255, 255, 0.94);
-    color: var(--c-saffron) !important;
+    color: var(--c-saffron-text) !important;
     border-color: var(--c-saffron);
     transform: translateY(-2px);
     box-shadow: 0 8px 22px rgba(217, 148, 32, 0.14);
@@ -632,9 +638,9 @@ p {
         overflow: hidden;
     }
     .mobile-user-plan {
-        font-size: 0.72rem;
+        font-size: 0.8rem;
         font-weight: 600;
-        color: var(--c-saffron);
+        color: var(--c-saffron-text);
         margin-top: 0.15rem;
     }
 
@@ -645,11 +651,11 @@ p {
         margin-top: 0.25rem;
     }
     .mobile-nav-section-title span {
-        font-size: 0.74rem;
+        font-size: 0.8rem;
         font-weight: 700;
         text-transform: uppercase;
         letter-spacing: 0.08em;
-        color: var(--c-saffron);
+        color: var(--c-saffron-text);
         opacity: 0.95;
     }
     
@@ -1254,7 +1260,7 @@ select.glass-control {
     font-family: var(--f-display);
     font-size: clamp(2.2rem, 3.8vw, 3.2rem);
     font-weight: 700;
-    color: var(--c-saffron);
+    color: var(--c-saffron-text);
     line-height: 1;
 }
 .stat-label {
@@ -2010,9 +2016,9 @@ select.glass-control {
     padding: 1.6rem;
 }
 .blog-cat {
-    font-size: 0.74rem;
-    letter-spacing: 0.15em;
-    color: var(--c-saffron);
+    font-size: 0.8rem;
+    letter-spacing: 0.14em;
+    color: var(--c-saffron-text);
     text-transform: uppercase;
     font-weight: 700;
 }
@@ -2096,7 +2102,7 @@ select.glass-control {
     font-size: 0.92rem;
 }
 .footer a:hover {
-    color: var(--c-saffron);
+    color: var(--c-saffron-text);
     transform: translateX(2px);
 }
 
@@ -2456,7 +2462,7 @@ select.glass-control {
 .stat-card .value {
     font-family: var(--f-display);
     font-size: 2.2rem;
-    color: var(--c-saffron);
+    color: var(--c-saffron-text);
     font-weight: 700;
     margin-top: 0.2rem;
 }
@@ -2723,7 +2729,7 @@ select.glass-control {
     font-size: 0.9rem;
     transition: var(--tr-fast);
 }
-.pager a:hover { border-color: var(--c-saffron); color: var(--c-saffron); }
+.pager a:hover { border-color: var(--c-saffron); color: var(--c-saffron-text); }
 .pager .current { background: var(--c-maroon); color: #FFFFFF; border-color: var(--c-maroon); }
 
 /* Browse Filters Container */
@@ -2772,7 +2778,7 @@ select.glass-control {
 }
 .filter-upgrade strong { color: var(--c-maroon); font-weight: 700; }
 .filter-upgrade span   { color: var(--c-muted); font-size: 0.88rem; }
-.filter-upgrade a      { margin-left: auto; font-weight: 800; color: var(--c-saffron); }
+.filter-upgrade a      { margin-left: auto; font-weight: 800; color: var(--c-saffron-text); }
 
 @media (max-width: 960px) {
     .filters, .filters-wide { grid-template-columns: 1fr 1fr; }
@@ -3039,9 +3045,9 @@ select.glass-control {
     background: rgba(246, 193, 119, 0.18);
     border: 1px solid rgba(217, 148, 32, 0.25);
     border-radius: var(--r-pill);
-    font-size: 0.74rem;
+    font-size: 0.8rem;
     font-weight: 600;
-    color: var(--c-saffron);
+    color: var(--c-saffron-text);
 }
 
 .msg-bubble {
@@ -3582,7 +3588,7 @@ select.glass-control {
 .pill { display: inline-block; padding: 0.25rem 0.75rem; border-radius: var(--r-pill); font-size: 0.76rem; font-weight: 600; }
 .pill.green { background: #E8F5E9; color: #1B7A43; }
 .pill.red   { background: #FDECEC; color: #9E3547; }
-.pill.gold  { background: rgba(217, 148, 32, 0.14); color: var(--c-saffron); }
+.pill.gold  { background: rgba(217, 148, 32, 0.14); color: var(--c-saffron-text); }
 
 @media (max-width: 960px) {
     .admin-shell { grid-template-columns: 1fr; }
@@ -4179,18 +4185,18 @@ select.glass-control {
         font-weight: 600;
     }
     .bottom-nav-upgrade {
-        color: var(--c-saffron);
+        color: var(--c-saffron-text);
     }
     .bottom-nav-upgrade .bottom-nav-icon {
-        color: var(--c-saffron);
+        color: var(--c-saffron-text);
     }
     .bottom-nav-upgrade.active {
-        color: var(--c-saffron);
+        color: var(--c-saffron-text);
         font-weight: 600;
     }
     .bottom-nav-upgrade.active .bottom-nav-icon {
         background: rgba(217, 148, 32, 0.15);
-        color: var(--c-saffron);
+        color: var(--c-saffron-text);
     }
 }
 
@@ -4254,8 +4260,8 @@ select.glass-control {
     }
     .sticky-shortlist-btn.is-shortlisted {
         border-color: var(--c-saffron);
-        color: var(--c-saffron);
-        background: rgba(246, 193, 119, 0.15);
+        color: var(--c-saffron-text);
+        background: rgba(246, 193, 119, 0.18);
     }
     .sticky-pass-btn {
         background: #FFFFFF;
@@ -4282,8 +4288,8 @@ select.glass-control {
         background: rgba(246, 193, 119, 0.16);
         border: 1px solid rgba(217, 148, 32, 0.3);
         border-radius: var(--r-pill);
-        color: var(--c-saffron);
-        font-size: 0.86rem;
+        color: var(--c-saffron-text);
+        font-size: 0.92rem;
         font-weight: 600;
         text-align: center;
     }
@@ -5584,5 +5590,744 @@ body.is-native-app .ss-app-banner {
 @media (max-width: 991px) {
     .payment-layout-grid {
         grid-template-columns: 1fr;
+    }
+}
+
+/* High-contrast warm saffron text for emphasized headings & labels on light backgrounds */
+h1 em[style*="var(--c-saffron)"],
+h2 em[style*="var(--c-saffron)"],
+.eyebrow[style*="var(--c-saffron)"],
+.script[style*="var(--c-saffron)"] {
+    color: var(--c-saffron-text) !important;
+}
+
+/* =====================================================================
+   Mobile Browser UX & Typography Overhaul (Indian Matrimony Standard)
+   Inspired by Shaadi.com, Jeevansathi & BharatMatrimony mobile web:
+   - Crisp >= 16px body & form inputs (prevents iOS auto-zoom, no squinting)
+   - Minimum 44-48px ergonomic touch targets
+   - Zero horizontal overflow / shrink-to-fit viewport bugs
+   - Balanced vertical rhythm & readable card hierarchy
+   ===================================================================== */
+@media (max-width: 768px) {
+    /* 1. Base Typography & Container Breathing Room */
+    body {
+        font-size: 16.5px;
+        line-height: 1.62;
+    }
+
+    body:not(.is-native-app):not(.is-chat-page) {
+        padding-bottom: calc(66px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .container,
+    .container-sm,
+    .container-lg {
+        width: min(1200px, calc(100% - 24px));
+    }
+
+    .flex-between {
+        flex-wrap: wrap;
+        gap: 0.75rem;
+    }
+
+    h1 { font-size: clamp(2rem, 7.5vw, 2.6rem); line-height: 1.16; }
+    h2 { font-size: clamp(1.65rem, 5.8vw, 2.15rem); line-height: 1.22; }
+    h3 { font-size: clamp(1.3rem, 4.4vw, 1.55rem); line-height: 1.28; }
+    h4 { font-size: 1.15rem; line-height: 1.32; }
+
+    .eyebrow {
+        font-size: 0.8125rem;
+        letter-spacing: 0.1em;
+        padding: 0.35rem 0.85rem;
+        margin-bottom: 0.65rem;
+    }
+
+    /* 2. Ergonomic Touch Buttons (44px-48px+ targets) */
+    .btn {
+        min-height: 48px;
+        padding: 0.85rem 1.45rem;
+        font-size: 1rem;
+    }
+    .btn-lg {
+        min-height: 52px;
+        padding: 0.95rem 1.65rem;
+        font-size: 1.05rem;
+    }
+    .btn-sm {
+        min-height: 42px;
+        padding: 0.6rem 1.1rem;
+        font-size: 0.94rem;
+    }
+
+    /* Keep top navbar CTA compact enough for 360px phones while remaining easy to tap */
+    .nav-cta .btn-sm {
+        min-height: 40px;
+        padding: 0.5rem 0.95rem;
+        font-size: 0.9rem;
+    }
+
+    /* 3. Forms & Inputs (16px minimum prevents iOS/Android auto-zoom & improves legibility) */
+    .field {
+        margin-bottom: 1.15rem;
+    }
+    .field label,
+    .glass-field label,
+    .filters .field label {
+        font-size: 0.92rem;
+        font-weight: 600;
+        color: var(--c-ink);
+        letter-spacing: 0.02em;
+    }
+    .field input:not([type="checkbox"]):not([type="radio"]),
+    .field select,
+    .field textarea,
+    .glass-control,
+    .combobox-trigger,
+    .combobox-search-input,
+    .chat-input {
+        font-size: 16px !important;
+        line-height: 1.4;
+    }
+    .field input:not([type="checkbox"]):not([type="radio"]),
+    .field select,
+    .glass-control,
+    .combobox-trigger {
+        min-height: 48px;
+        padding: 0.78rem 1rem;
+    }
+    .field select,
+    select.glass-control {
+        padding-right: 2.6rem;
+    }
+    .field-help,
+    .show-password-label {
+        font-size: 0.88rem;
+    }
+    .field input[type="checkbox"],
+    .field input[type="radio"],
+    .filter-check input[type="checkbox"],
+    .show-password-label input[type="checkbox"] {
+        width: 18px;
+        height: 18px;
+    }
+    .filter-check {
+        min-height: 48px;
+        font-size: 0.98rem;
+    }
+    .flash {
+        font-size: 0.98rem;
+        padding: 1rem 1.15rem;
+    }
+
+    /* 4. Header & Mobile Drawer Menu */
+    .nav-inner {
+        min-height: 58px;
+        padding: 0.5rem 0;
+    }
+    .brand-icon {
+        width: 40px;
+        height: 40px;
+    }
+    .brand-icon img {
+        height: 30px;
+    }
+    .brand-text span {
+        font-size: 1.35rem;
+    }
+    .mobile-toggle {
+        min-width: 44px;
+        min-height: 44px;
+        padding: 0.5rem;
+    }
+    .mobile-toggle svg {
+        width: 22px;
+        height: 22px;
+    }
+    .nav-badge {
+        font-size: 0.82rem;
+        padding: 0.35rem 0.75rem;
+    }
+    .nav-links.open {
+        padding: 1.1rem 1rem 2.25rem;
+        max-height: calc(100dvh - 60px);
+    }
+    .nav-links.open a {
+        font-size: 1rem;
+        min-height: 46px;
+        padding: 0.7rem 0.95rem;
+    }
+    .mobile-user-info strong { font-size: 1.08rem; }
+    .mobile-user-info span   { font-size: 0.86rem; }
+    .mobile-user-plan        { font-size: 0.82rem; }
+    .mobile-view-profile-pill {
+        font-size: 0.8rem;
+        padding: 0.25rem 0.65rem;
+    }
+    .mobile-nav-section-title span { font-size: 0.82rem; }
+    .nav-sub-badge { font-size: 0.76rem; padding: 0.2rem 0.55rem; }
+
+    /* 5. Mobile Browser Sticky Bottom Nav Bar (Shaadi / Jeevansathi Style) */
+    body:not(.is-native-app) .mobile-bottom-nav {
+        height: calc(62px + env(safe-area-inset-bottom, 0px));
+    }
+    body:not(.is-native-app) .bottom-nav-item {
+        font-size: 0.75rem;
+        font-weight: 600;
+        gap: 0.2rem;
+    }
+    body:not(.is-native-app) .bottom-nav-icon {
+        width: 32px;
+        height: 28px;
+        border-radius: 999px;
+    }
+    body:not(.is-native-app) .bottom-nav-icon svg {
+        width: 20px;
+        height: 20px;
+    }
+    body:not(.is-native-app) .bottom-nav-badge {
+        font-size: 0.7rem;
+        min-width: 18px;
+        height: 18px;
+        line-height: 18px;
+        top: -3px;
+        right: -5px;
+    }
+
+    /* 6. Section Rhythm & Cards */
+    .section {
+        padding: 3rem 0;
+    }
+    .section-tight {
+        padding: 1.85rem 0;
+    }
+    .section-head {
+        margin: 0 auto 2rem;
+        text-align: left;
+    }
+    .section-head h2 {
+        font-size: clamp(1.7rem, 6vw, 2.2rem);
+        margin-bottom: 0.45em;
+    }
+    .section-head .lead {
+        font-size: 1.04rem;
+        line-height: 1.6;
+    }
+    .admin-card {
+        padding: 1.35rem 1.15rem;
+        border-radius: var(--r);
+    }
+
+    /* 7. Home Hero, Quick Match Search & Trust Highlights */
+    .hero {
+        padding: 1.35rem 0 2.5rem;
+    }
+    .hero-grid h1 {
+        font-size: clamp(2.1rem, 8.2vw, 2.75rem);
+        line-height: 1.14;
+        margin-bottom: 0.65rem;
+    }
+    .hero-sub {
+        font-size: 1.06rem;
+        line-height: 1.6;
+        margin-bottom: 1.35rem;
+    }
+    .hero-trust {
+        font-size: 0.96rem;
+        margin-top: 1.4rem;
+    }
+    .hero-search-glass {
+        margin-top: -1.1rem;
+        margin-bottom: 2.25rem;
+    }
+    .glass-search-panel {
+        padding: 1.35rem 1.15rem;
+        border-radius: var(--r-lg);
+    }
+    .glass-search-title {
+        font-size: 1.35rem;
+    }
+    .glass-search-tagline {
+        font-size: 0.94rem;
+        line-height: 1.45;
+    }
+    .glass-search-grid .glass-field-submit {
+        grid-column: 1 / -1;
+        margin-top: 0.25rem;
+    }
+
+    /* Stats & Align Section */
+    .stats {
+        padding: 2.1rem 0;
+    }
+    .stats-grid {
+        gap: 1.35rem;
+    }
+    .stat-num {
+        font-size: clamp(1.95rem, 7vw, 2.5rem);
+    }
+    .stat-label {
+        font-size: 0.84rem;
+        letter-spacing: 0.08em;
+    }
+
+    .align-section {
+        padding: 3rem 0;
+    }
+    .align-grid {
+        gap: 2rem;
+    }
+    .align-content h2 {
+        font-size: clamp(1.75rem, 6.2vw, 2.25rem) !important;
+    }
+    .align-content .lead {
+        font-size: 1.04rem !important;
+    }
+    .align-check-title {
+        font-size: 1.06rem;
+    }
+    .align-check-desc {
+        font-size: 0.96rem;
+        line-height: 1.55;
+    }
+
+    .feature {
+        padding: 1.6rem 1.25rem;
+    }
+    .feature-icon {
+        width: 52px;
+        height: 52px;
+        border-radius: 16px;
+        margin-bottom: 1.1rem;
+    }
+    .feature h3 {
+        font-size: 1.35rem;
+    }
+    .feature p {
+        font-size: 1rem;
+        line-height: 1.6;
+    }
+
+    /* 8. Browse Filters, Chips & Profile Cards (Jeevansathi Mobile Standard) */
+    .spiritual-chips-bar {
+        padding: 0.25rem 0.1rem 0.75rem;
+        margin-bottom: 0.85rem;
+        gap: 0.6rem;
+    }
+    .spiritual-chips-label {
+        font-size: 0.82rem;
+    }
+    .spiritual-chip {
+        font-size: 0.94rem;
+        padding: 0.52rem 1rem;
+        min-height: 42px;
+    }
+    .mobile-filter-toggle {
+        width: 100%;
+        justify-content: center;
+        min-height: 48px;
+        font-size: 1rem;
+        padding: 0.75rem 1.25rem;
+    }
+    .mobile-filter-toggle .filter-count-badge {
+        min-width: 22px;
+        height: 22px;
+        font-size: 0.8rem;
+    }
+    .filters {
+        padding: 1.25rem 1.1rem;
+        gap: 1rem;
+    }
+    .filter-upgrade span {
+        font-size: 0.95rem;
+    }
+
+    .profile-badge-path {
+        font-size: 0.8125rem;
+        padding: 0.34rem 0.8rem;
+        letter-spacing: 0.04em;
+    }
+    .profile-badge-status {
+        font-size: 0.78rem;
+        padding: 0.3rem 0.7rem;
+    }
+    .photo-name {
+        font-size: 1.42rem;
+    }
+    .photo-sub {
+        font-size: 0.94rem;
+    }
+    .profile-body {
+        padding: 1.2rem 1.15rem 1.35rem;
+    }
+    .profile-tags {
+        gap: 0.45rem;
+    }
+    .tag {
+        font-size: 0.875rem;
+        padding: 0.32rem 0.78rem;
+    }
+    .profile-about {
+        font-size: 0.98rem;
+        line-height: 1.55;
+        margin-bottom: 1.1rem;
+    }
+    .card-action-circle {
+        width: 48px;
+        height: 48px;
+    }
+    .card-action-label {
+        font-size: 0.82rem;
+        font-weight: 600;
+    }
+    .pager a, .pager span {
+        min-width: 44px;
+        min-height: 44px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.98rem;
+    }
+
+    /* 9. Member Profile Detail View */
+    .profile-nav-bar {
+        flex-wrap: nowrap;
+        gap: 0.35rem;
+    }
+    .profile-nav-btn {
+        font-size: 0.84rem;
+        min-height: 38px;
+        padding: 0.45rem 0.65rem;
+        white-space: nowrap;
+    }
+    .swipe-hint-pill {
+        font-size: 0.8rem;
+        padding: 0.22rem 0.75rem;
+    }
+    .profile-hero {
+        padding: 1.5rem 1.15rem;
+        gap: 1.25rem;
+        margin-bottom: 1.5rem;
+        border-radius: var(--r-lg);
+    }
+    .profile-hero h1 {
+        font-size: 2rem;
+    }
+    .profile-hero .age {
+        font-size: 1.15rem;
+    }
+    .info-card {
+        padding: 1.35rem 1.15rem;
+        border-radius: var(--r);
+    }
+    .info-card h3 {
+        font-size: 1.32rem;
+    }
+    .info-row {
+        font-size: 0.98rem;
+        padding: 0.75rem 0;
+        gap: 0.75rem;
+        flex-wrap: wrap;
+    }
+    .info-row .k {
+        font-weight: 500;
+    }
+    .info-row .v {
+        text-align: right;
+        word-break: break-word;
+    }
+    .sticky-action-btn {
+        height: 48px;
+        font-size: 0.96rem;
+    }
+
+    /* 10. Dashboard, Activity Tabs, Packages, Blog, Legal, Contact, Payment & Auth */
+    .activity-tab-pills {
+        gap: 0.55rem;
+        padding: 0.25rem 0 0.85rem;
+    }
+    .activity-tab-pill {
+        font-size: 0.94rem;
+        padding: 0.5rem 1rem;
+        min-height: 42px;
+    }
+    .mobile-membership-pill {
+        padding: 0.9rem 1rem;
+    }
+    .m-pill-badge { font-size: 1rem; }
+    .m-pill-expiry { font-size: 0.86rem; }
+    .m-pill-link {
+        font-size: 0.88rem;
+        padding: 0.5rem 0.95rem;
+        min-height: 38px;
+    }
+    .stat-cards {
+        gap: 0.85rem;
+    }
+    .stat-card {
+        padding: 1.15rem 1rem;
+        border-radius: var(--r);
+    }
+    .stat-card .label {
+        font-size: 0.82rem;
+        letter-spacing: 0.06em;
+    }
+    .stat-card .value {
+        font-size: 1.95rem;
+    }
+    .mobile-back-link {
+        font-size: 0.92rem;
+        padding: 0.45rem 0.95rem;
+        min-height: 38px;
+    }
+
+    .pkg-hero {
+        padding: 2.4rem 0 1.85rem;
+    }
+    .pkg-hero-lead {
+        font-size: 1.04rem;
+    }
+    .pkg-modern {
+        padding: 1.6rem 1.3rem;
+    }
+    .pkg-name-modern {
+        min-height: auto;
+        font-size: 1.5rem;
+    }
+    .pkg-tag-modern {
+        min-height: auto;
+        margin-bottom: 0.6rem;
+        font-size: 0.96rem;
+    }
+    .pkg-price-note {
+        font-size: 0.92rem;
+    }
+    .pkg-features-modern li {
+        font-size: 0.98rem;
+        line-height: 1.5;
+    }
+    .pkg-cta-modern .btn {
+        min-height: 48px;
+        font-size: 0.98rem;
+    }
+
+    .story-card {
+        padding: 2rem 1.35rem 1.5rem;
+    }
+    .story-card p {
+        font-size: 1.12rem;
+        line-height: 1.6;
+    }
+    .story-couple-name { font-size: 1.05rem; }
+    .story-couple-date { font-size: 0.88rem; }
+
+    .blog-body { padding: 1.35rem; }
+    .blog-cat  { font-size: 0.84rem; }
+    .blog-card h3 { font-size: 1.38rem; }
+    .blog-excerpt { font-size: 0.98rem; line-height: 1.6; }
+    .blog-meta { font-size: 0.9rem; }
+
+    .prose,
+    .prose-legal {
+        font-size: 1.04rem;
+        line-height: 1.74;
+    }
+    .prose-legal p.lead {
+        font-size: 1.12rem;
+        padding: 1rem 1.15rem;
+    }
+    .doc-meta-badge,
+    .doc-meta-date,
+    .doc-print-btn {
+        font-size: 0.88rem;
+    }
+
+    .about-hero-section {
+        padding: 2.5rem 0 2rem;
+    }
+    .about-story-grid,
+    .about-pillars-grid {
+        grid-template-columns: 1fr;
+        gap: 1.25rem;
+        margin: 1.5rem 0 2rem;
+    }
+    .about-story-card,
+    .about-pillar-card,
+    .contact-card,
+    .payment-card {
+        padding: 1.4rem 1.15rem;
+        border-radius: var(--r);
+    }
+    .about-story-card p,
+    .about-pillar-card p,
+    .timeline-body p {
+        font-size: 1rem;
+        line-height: 1.68;
+    }
+    .about-quote-box {
+        padding: 1.5rem 1.25rem;
+        margin: 1.75rem 0 2rem;
+    }
+    .about-stats-bar {
+        padding: 1.75rem 1.25rem;
+        margin: 2rem 0;
+        border-radius: var(--r-lg);
+    }
+    .about-stat-label {
+        font-size: 0.94rem;
+    }
+    .subject-pill {
+        font-size: 0.92rem;
+        padding: 0.5rem 0.95rem;
+        min-height: 40px;
+    }
+    .contact-channel-info h5 {
+        font-size: 0.84rem;
+    }
+    .contact-channel-info p,
+    .contact-channel-info a {
+        font-size: 1rem;
+    }
+    .upi-id-box {
+        flex-wrap: wrap;
+        padding: 0.85rem 1rem;
+    }
+    .copy-btn {
+        font-size: 0.88rem;
+        padding: 0.48rem 0.9rem;
+        min-height: 38px;
+    }
+
+    /* Auth & Onboarding */
+    .auth-form-shell {
+        padding: 1.5rem 0.85rem;
+    }
+    .auth-form-shell-inner {
+        padding: 1.65rem 1.25rem;
+        border-radius: var(--r-lg);
+    }
+    .auth-form-shell h1 {
+        font-size: 2rem;
+    }
+    .onboarding-wrapper {
+        padding: 1rem 0 3rem;
+    }
+    .wizard-progress-bar-wrap {
+        padding: 1rem 1.1rem;
+    }
+    .wizard-step-badge {
+        font-size: 0.84rem;
+    }
+    .wizard-step-nav-info {
+        font-size: 0.95rem;
+    }
+    .onboarding-card {
+        padding: 1.5rem 1.15rem;
+        border-radius: var(--r-lg);
+    }
+    .step-title-box h2 {
+        font-size: 1.65rem;
+    }
+    .step-title-box p {
+        font-size: 1rem;
+    }
+    .pill-selector-btn {
+        font-size: 0.96rem;
+        padding: 0.65rem 1.1rem;
+        min-height: 44px;
+    }
+    .quick-chip,
+    .suggestion-chip {
+        font-size: 0.9rem;
+        padding: 0.45rem 0.9rem;
+        min-height: 38px;
+    }
+    .spiritual-section-label span { font-size: 1.08rem; }
+    .spiritual-section-label small { font-size: 0.92rem; }
+    .onboarding-top-nav {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.65rem;
+        padding: 0.85rem 0 1rem;
+    }
+    .onboarding-top-badge {
+        font-size: 0.85rem;
+    }
+
+    /* Messages List */
+    .msg-thread {
+        padding: 1rem 1.1rem;
+    }
+    .msg-thread h4 { font-size: 1.06rem; }
+    .msg-thread p  { font-size: 0.94rem; }
+
+    /* Footer */
+    .footer {
+        padding: 2.5rem 0 calc(78px + env(safe-area-inset-bottom, 0px)) !important;
+    }
+    .footer-grid {
+        gap: 2rem;
+        margin-bottom: 2rem;
+    }
+    .footer h4 {
+        font-size: 0.92rem;
+        margin-bottom: 0.75rem;
+    }
+    .footer li {
+        padding: 0.2rem 0;
+    }
+    .footer a {
+        font-size: 1rem;
+        padding: 0.35rem 0;
+    }
+    .footer-bottom {
+        font-size: 0.92rem;
+        padding-top: 1.35rem;
+    }
+}
+
+@media (max-width: 640px) {
+    /* Horizontal single-column feature cards on mobile (eliminates cramped 2-col 12px text) */
+    .hero-features-row {
+        grid-template-columns: 1fr;
+        gap: 0.8rem;
+        margin-top: 1.35rem;
+    }
+    .hero-feat-card {
+        flex-direction: row;
+        align-items: center;
+        padding: 1.05rem 1.1rem;
+        gap: 0.95rem;
+    }
+    .hero-feat-icon {
+        width: 44px;
+        height: 44px;
+        border-radius: 12px;
+    }
+    .hero-feat-icon svg {
+        width: 22px;
+        height: 22px;
+    }
+    .hero-feat-content h4 {
+        font-size: 1.05rem;
+        margin-bottom: 0.2rem;
+    }
+    .hero-feat-content p {
+        font-size: 0.94rem;
+        line-height: 1.45;
+    }
+
+    /* Prevent floating testimonial badge from overlapping/clipping on small viewports */
+    .align-floating-badge {
+        position: static;
+        max-width: 100%;
+        margin-top: 0.85rem;
+        padding: 1rem 1.15rem;
+    }
+    .align-floating-badge p {
+        font-size: 0.98rem;
+    }
+    .align-floating-badge span {
+        font-size: 0.86rem;
     }
 }
