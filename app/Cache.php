@@ -6,6 +6,7 @@
 class Cache {
     private static ?object $redis = null;
     private static bool $attempted = false;
+    private static bool $useAclAuth = false;
     private static array $local = [];
     private static string $prefix = 'ss:';
 
@@ -38,13 +39,37 @@ class Cache {
             if (!@$r->connect($connectHost, $port, 0.45)) {
                 return null;
             }
-            $user = (string)($rCfg['user'] ?? '');
+            $user = trim((string)($rCfg['user'] ?? ''));
             $pass = (string)($rCfg['password'] ?? '');
             if ($pass !== '') {
-                if ($user !== '' && $user !== 'default') {
-                    if (!@$r->auth([$user, $pass])) return null;
-                } else {
-                    if (!@$r->auth($pass)) return null;
+                $placeholderUser = ($user === '' || in_array(strtolower($user), ['default', 'redis'], true));
+                $authed = false;
+                if (!$placeholderUser) {
+                    try {
+                        if (@$r->auth([$user, $pass])) {
+                            $authed = true;
+                            self::$useAclAuth = true;
+                        }
+                    } catch (Throwable $e) {}
+                }
+                if (!$authed) {
+                    try {
+                        if (@$r->auth($pass)) {
+                            $authed = true;
+                            self::$useAclAuth = false;
+                        }
+                    } catch (Throwable $e) {}
+                }
+                if (!$authed && $placeholderUser && $user !== '') {
+                    try {
+                        if (@$r->auth([$user, $pass])) {
+                            $authed = true;
+                            self::$useAclAuth = true;
+                        }
+                    } catch (Throwable $e) {}
+                }
+                if (!$authed) {
+                    return null;
                 }
             }
             $db = (int)($rCfg['db'] ?? 0);
@@ -81,7 +106,7 @@ class Cache {
 
         $scheme = !empty($rCfg['tls']) ? 'tls://' : 'tcp://';
         $port   = (int)($rCfg['port'] ?? 6379);
-        $user   = (string)($rCfg['user'] ?? '');
+        $user   = trim((string)($rCfg['user'] ?? ''));
         $pass   = (string)($rCfg['password'] ?? '');
         $db     = (int)($rCfg['db'] ?? 0);
 
@@ -91,7 +116,7 @@ class Cache {
             'prefix=' . rawurlencode(self::$prefix . 'sess:'),
         ];
         if ($pass !== '') {
-            if ($user !== '' && $user !== 'default') {
+            if (self::$useAclAuth && $user !== '') {
                 $params[] = 'auth[]=' . rawurlencode($user);
                 $params[] = 'auth[]=' . rawurlencode($pass);
             } else {
