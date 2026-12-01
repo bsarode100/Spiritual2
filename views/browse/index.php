@@ -21,7 +21,7 @@ $popularPaths = [
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="color: var(--c-saffron);"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
                 Spiritual Sangha
             </span>
-            <h1 style="margin: 0;">Browse Seekers <span style="color: var(--c-muted); font-size: 1.1rem; font-weight: 500;">(<?= number_format($total) ?> souls)</span></h1>
+            <h1 style="margin: 0;">Browse Seekers</h1>
         </div>
         <div style="display: flex; gap: .6rem; flex-wrap: wrap;">
             <a href="/dashboard" class="btn btn-ghost btn-sm">Dashboard</a>
