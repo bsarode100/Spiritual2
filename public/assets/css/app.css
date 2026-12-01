@@ -5769,10 +5769,13 @@ h2 em[style*="var(--c-saffron)"],
         padding: 0.35rem 0.75rem;
     }
     .nav-links.open {
-        padding: 1rem 1rem 2rem;
-        max-height: calc(100dvh - 140px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+        padding: 1rem 1rem 1.35rem;
+        max-height: calc(100dvh - 124px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
         overscroll-behavior: contain;
         -webkit-overflow-scrolling: touch;
+    }
+    body.mobile-menu-open {
+        overflow: hidden;
     }
     body.is-native-app .nav-links.open,
     body.is-chat-page .nav-links.open {

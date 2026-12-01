@@ -3,7 +3,35 @@
     // Mobile menu with backdrop / outside click support
     const toggle = document.querySelector('.mobile-toggle');
     const links  = document.querySelector('.nav-links');
+    const nav    = document.querySelector('.nav');
     if (toggle && links) {
+        const syncDrawerBounds = () => {
+            if (!links.classList.contains('open')) {
+                links.style.maxHeight = '';
+                document.body.classList.remove('mobile-menu-open');
+                return;
+            }
+            const navRect = nav ? nav.getBoundingClientRect() : null;
+            const topOffset = navRect ? Math.max(0, Math.floor(navRect.bottom)) : 70;
+            const bottomNav = document.querySelector('.mobile-bottom-nav');
+            const bottomStyle = bottomNav ? getComputedStyle(bottomNav) : null;
+            const bottomH = (bottomNav && bottomStyle && bottomStyle.display !== 'none')
+                ? Math.floor(bottomNav.getBoundingClientRect().height)
+                : 0;
+            const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+            // +1px prevents subpixel hairline gaps between drawer and bottom nav
+            const avail = Math.max(220, Math.round(vh - topOffset - bottomH + 1));
+            links.style.maxHeight = avail + 'px';
+            document.body.classList.add('mobile-menu-open');
+        };
+
+        const closeMenu = () => {
+            links.classList.remove('open');
+            toggle.setAttribute('aria-expanded', 'false');
+            toggle.classList.remove('is-active');
+            syncDrawerBounds();
+        };
+
         const toggleMenu = (e) => {
             if (e) {
                 e.preventDefault();
@@ -12,31 +40,31 @@
             const isOpen = links.classList.toggle('open');
             toggle.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
             toggle.classList.toggle('is-active', isOpen);
+            syncDrawerBounds();
         };
 
         toggle.addEventListener('click', toggleMenu);
+        window.addEventListener('resize', syncDrawerBounds);
+        if (window.visualViewport) {
+            window.visualViewport.addEventListener('resize', syncDrawerBounds);
+        }
 
         // Close on click outside
         document.addEventListener('click', (e) => {
             if (links.classList.contains('open') && !links.contains(e.target) && !toggle.contains(e.target)) {
-                links.classList.remove('open');
-                toggle.setAttribute('aria-expanded', 'false');
-                toggle.classList.remove('is-active');
+                closeMenu();
             }
         });
 
         // Close on escape key
         document.addEventListener('keydown', (e) => {
             if (e.key === 'Escape' && links.classList.contains('open')) {
-                links.classList.remove('open');
-                toggle.setAttribute('aria-expanded', 'false');
-                toggle.classList.remove('is-active');
+                closeMenu();
             }
         });
     }
 
     // Navbar elevation on scroll with smooth glass blur transition
-    const nav = document.querySelector('.nav');
     if (nav) {
         let ticking = false;
         const handleScroll = () => {
