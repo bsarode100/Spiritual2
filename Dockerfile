@@ -5,15 +5,16 @@
 # =====================================================================
 FROM php:8.2-apache
 
-# PHP extensions and tooling
+# PHP extensions and tooling (+ opcache, exif orientation, and Redis for Coolify caching/sessions)
 RUN apt-get update && apt-get install -y \
         libzip-dev libpng-dev libjpeg-dev libwebp-dev libfreetype6-dev \
     && docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp \
-    && docker-php-ext-install -j$(nproc) pdo_mysql gd zip \
-    && a2enmod rewrite headers \
+    && docker-php-ext-install -j$(nproc) pdo_mysql gd zip opcache exif \
+    && (printf "\n\n\n\n\n\n" | pecl install redis && docker-php-ext-enable redis) \
+    && a2enmod rewrite headers deflate expires \
     && rm -rf /var/lib/apt/lists/*
 
-# Reasonable production php.ini (upload caps sized for verification selfie videos)
+# Reasonable production php.ini + OPcache (upload caps sized for verification selfie videos)
 RUN { \
     echo 'memory_limit=256M'; \
     echo 'upload_max_filesize=20M'; \
@@ -21,13 +22,19 @@ RUN { \
     echo 'expose_php=Off'; \
     echo 'session.cookie_httponly=1'; \
     echo 'session.use_strict_mode=1'; \
+    echo 'opcache.enable=1'; \
+    echo 'opcache.memory_consumption=128'; \
+    echo 'opcache.interned_strings_buffer=16'; \
+    echo 'opcache.max_accelerated_files=10000'; \
+    echo 'opcache.validate_timestamps=1'; \
+    echo 'opcache.revalidate_freq=60'; \
 } > /usr/local/etc/php/conf.d/app.ini
 
 # Point Apache DocumentRoot at public/ + allow .htaccess overrides
 ENV APACHE_DOCUMENT_ROOT=/var/www/html/public
 RUN sed -ri -e 's!/var/www/html!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/sites-available/*.conf \
     && sed -ri -e 's!/var/www/!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/apache2.conf /etc/apache2/conf-available/*.conf \
-    && printf "<Directory ${APACHE_DOCUMENT_ROOT}>\n  AllowOverride All\n  Require all granted\n</Directory>\nPassEnv APP_NAME APP_URL APP_ENV APP_DEBUG APP_TIMEZONE DB_HOST DB_PORT DB_DATABASE DB_USERNAME DB_PASSWORD MAIL_MAILER MAIL_HOST MAIL_PORT MAIL_USERNAME MAIL_PASSWORD MAIL_ENCRYPTION MAIL_FROM_ADDRESS MAIL_FROM_NAME MAIL_TIMEOUT\n" \
+    && printf "<Directory ${APACHE_DOCUMENT_ROOT}>\n  AllowOverride All\n  Require all granted\n</Directory>\nPassEnv APP_NAME APP_URL APP_ENV APP_DEBUG APP_TIMEZONE DB_HOST DB_PORT DB_DATABASE DB_USERNAME DB_PASSWORD REDIS_URL REDIS_HOST REDIS_PORT REDIS_PASSWORD REDIS_USERNAME REDIS_DB MAIL_MAILER MAIL_HOST MAIL_PORT MAIL_USERNAME MAIL_PASSWORD MAIL_ENCRYPTION MAIL_FROM_ADDRESS MAIL_FROM_NAME MAIL_TIMEOUT\n" \
         > /etc/apache2/conf-available/spiritual.conf \
     && a2enconf spiritual
 

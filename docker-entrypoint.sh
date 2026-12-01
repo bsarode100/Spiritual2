@@ -19,7 +19,7 @@ chmod -R 777 /var/www/html/public/uploads /var/www/html/storage 2>/dev/null || t
 
 # Export container environment variables to /etc/apache2/envvars so Apache/PHP always receive Coolify variables
 if [ -f /etc/apache2/envvars ]; then
-    printenv | grep -E '^(APP_|DB_|MAIL_|MARIADB_)' | sed 's/^\([^=]*\)=\(.*\)$/export \1="\2"/' >> /etc/apache2/envvars 2>/dev/null || true
+    printenv | grep -E '^(APP_|DB_|MAIL_|MARIADB_|REDIS_)' | sed 's/^\([^=]*\)=\(.*\)$/export \1="\2"/' >> /etc/apache2/envvars 2>/dev/null || true
 fi
 
 exec "$@"

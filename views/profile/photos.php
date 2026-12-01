@@ -96,11 +96,11 @@ $bioMissing = array_diff_key($missing, ['photos' => true]);
     <?php else: ?>
         <div class="photo-grid">
             <?php foreach ($photos as $p):
-                $ownerUrl = member_photo_url($p, Auth::id(), $profile) ?: upload_url($p['path']);
+                $ownerUrl = member_photo_url($p, Auth::id(), $profile, true) ?: upload_url($p['path']);
                 $isLocked = ($photoPrivacy === 'accepted_only') || !empty($p['is_private']);
             ?>
                 <div class="photo-tile <?= $p['is_primary'] ? 'primary' : '' ?>">
-                    <img src="<?= e($ownerUrl) ?>" alt="">
+                    <img src="<?= e($ownerUrl) ?>" alt="" loading="lazy" decoding="async">
                     <?php if ($isLocked): ?>
                         <span class="photo-lock-pill">🔒 Protected</span>
                     <?php endif; ?>

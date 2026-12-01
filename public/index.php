@@ -2,14 +2,19 @@
 // Front controller for SpiritualShaadi
 declare(strict_types=1);
 
-@ini_set('session.gc_maxlifetime', '86400');
-session_start();
-
 require __DIR__ . '/../app/env.php';
 load_env(__DIR__ . '/../.env');
 
 $CFG = require __DIR__ . '/../app/config.php';
 $GLOBALS['CFG'] = $CFG;
+
+require __DIR__ . '/../app/Cache.php';
+
+@ini_set('session.gc_maxlifetime', '86400');
+@ini_set('session.cookie_httponly', '1');
+@ini_set('session.cookie_samesite', 'Lax');
+Cache::configureSessionHandler($CFG);
+session_start();
 
 date_default_timezone_set($CFG['app']['timezone']);
 if ($CFG['app']['debug']) {
@@ -26,7 +31,15 @@ require __DIR__ . '/../app/Router.php';
 
 DB::init($CFG['db']);
 
+$reqPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+$isMediaRequest = str_starts_with($reqPath, '/media/') || str_starts_with($reqPath, '/uploads/');
+
+$schemaVersion = '20261201_perf2';
+$schemaMarker  = rtrim(sys_get_temp_dir(), '/\\') . '/ss_schema_' . md5(__DIR__ . '|' . $schemaVersion . '|' . ($CFG['db']['host'] ?? '') . '|' . ($CFG['db']['database'] ?? ''));
+$needsMigrations = !$isMediaRequest && !@is_file($schemaMarker);
+
 // Auto-installer: if the users table is missing, run schema.sql once.
+if ($needsMigrations) {
 try {
     DB::val('SELECT 1 FROM users LIMIT 1');
 } catch (PDOException $e) {
@@ -208,6 +221,12 @@ try {
         "ALTER TABLE `photos` ADD COLUMN `is_private` TINYINT(1) NOT NULL DEFAULT 0 AFTER `status`",
         // Normalize any photos stored with duplicate "uploads/" prefix
         "UPDATE `photos` SET `path` = SUBSTRING(`path`, 9) WHERE `path` LIKE 'uploads/%'",
+
+        // Performance indexes for batch card photos, unread counts, and shortlist counts
+        "ALTER TABLE `photos` ADD KEY `photos_user_primary_idx` (`user_id`,`is_primary`,`id`)",
+        "ALTER TABLE `messages` ADD KEY `messages_unread_idx` (`receiver_id`,`read_at`)",
+        "ALTER TABLE `shortlists` ADD KEY `shortlists_target_idx` (`target_user_id`)",
+        "ALTER TABLE `profile_views_log` ADD KEY `views_viewed_idx` (`viewed_user_id`,`created_at`)",
     ] as $stmt) {
         try { DB::pdo()->exec($stmt); } catch (Throwable $e) { /* already migrated */ }
     }
@@ -668,14 +687,26 @@ try {
         DB::q("UPDATE verification_requests SET status = 'pending_upload', amount = 0 WHERE status = 'pending_payment'");
     } catch (Throwable $e) { /* safe */ }
 
-    // Auto-expire subscriptions whose ends_at has passed. Runs cheaply once per request
-    // and keeps the "downgrade to Free" behaviour honest without needing a cron.
-    try {
-        DB::q("UPDATE subscriptions SET status = 'expired' WHERE status = 'active' AND ends_at < NOW()");
-        DB::q("UPDATE addon_purchases SET status = 'expired' WHERE status = 'active' AND ends_at IS NOT NULL AND ends_at < NOW()");
-    } catch (Throwable $e) { /* safe */ }
-
+    clear_settings_cache();
+    clear_packages_cache();
+    @file_put_contents($schemaMarker, $schemaVersion);
 } catch (Throwable $e) { /* harmless on first install */ }
+}
+
+// Auto-expire subscriptions whose ends_at has passed — throttled to once every 5 minutes
+// across workers/requests (and skipped for media streams). Live checks in current_subscription()
+// already guard ends_at per-user so nothing stale ever retains paid perks.
+if (!$isMediaRequest) {
+    $expMarker = rtrim(sys_get_temp_dir(), '/\\') . '/ss_exp_' . md5(__DIR__ . '|' . ($CFG['db']['database'] ?? ''));
+    $lastExp   = @is_file($expMarker) ? (int)@filemtime($expMarker) : 0;
+    if ((time() - $lastExp) > 300) {
+        @touch($expMarker);
+        try {
+            DB::q("UPDATE subscriptions SET status = 'expired' WHERE status = 'active' AND ends_at < NOW()");
+            DB::q("UPDATE addon_purchases SET status = 'expired' WHERE status = 'active' AND ends_at IS NOT NULL AND ends_at < NOW()");
+        } catch (Throwable $e) { /* safe */ }
+    }
+}
 
 Auth::resumeFromRememberCookie();
 csrf_check();

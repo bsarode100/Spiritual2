@@ -130,6 +130,12 @@ function ensure_auth_rate_limits_table(): void {
  */
 function check_ip_rate_limit(string $action, int $maxAttempts = 5, int $windowMinutes = 15): bool {
     $ip = client_ip();
+    if (class_exists('Cache') && Cache::enabled()) {
+        $hits = Cache::incrementWindow('rl_ip:' . $action . ':' . md5($ip), max(60, $windowMinutes * 60));
+        if ($hits !== null) {
+            return $hits <= $maxAttempts;
+        }
+    }
     ensure_auth_rate_limits_table();
     try {
         // 2% chance of self-pruning old rate limit records (older than 2 hours)
@@ -222,22 +228,44 @@ function is_disposable_email(string $email): bool {
  */
 function check_global_signup_rate_limit(int $maxPerHour = 30): bool {
     try {
-        $recent = (int) DB::val(
-            'SELECT COUNT(*) FROM `signup_otps` WHERE `created_at` > DATE_SUB(NOW(), INTERVAL 1 HOUR)'
-        );
+        $recent = class_exists('Cache')
+            ? (int) Cache::remember('signup_global_1h', 30, fn() => (int) DB::val(
+                'SELECT COUNT(*) FROM `signup_otps` WHERE `created_at` > DATE_SUB(NOW(), INTERVAL 1 HOUR)'
+            ))
+            : (int) DB::val('SELECT COUNT(*) FROM `signup_otps` WHERE `created_at` > DATE_SUB(NOW(), INTERVAL 1 HOUR)');
         return $recent < $maxPerHour;
     } catch (\Throwable $e) {
         return true;
     }
 }
 
+function clear_settings_cache(): void {
+    if (class_exists('Cache')) {
+        Cache::delete('site_settings_all');
+    }
+}
+
 function setting(string $key, ?string $default = null): ?string {
-    static $cache = null;
+    $cache = class_exists('Cache')
+        ? Cache::remember('site_settings_all', 600, function () {
+            $out = [];
+            try {
+                foreach (DB::all('SELECT setting_key, setting_value FROM site_settings') as $r) {
+                    $out[$r['setting_key']] = $r['setting_value'];
+                }
+            } catch (\Throwable $e) {}
+            return $out;
+        })
+        : null;
     if ($cache === null) {
-        $cache = [];
-        foreach (DB::all('SELECT setting_key, setting_value FROM site_settings') as $r) {
-            $cache[$r['setting_key']] = $r['setting_value'];
+        static $fallback = null;
+        if ($fallback === null) {
+            $fallback = [];
+            foreach (DB::all('SELECT setting_key, setting_value FROM site_settings') as $r) {
+                $fallback[$r['setting_key']] = $r['setting_value'];
+            }
         }
+        $cache = $fallback;
     }
     // An empty stored value ("") means "not configured yet" from the admin's point of
     // view — falling through to the default keeps the footer copyright / contact chips
@@ -486,8 +514,28 @@ function active_member_profile(int $userId): ?array {
     );
 }
 
+function &_interest_pair_store(): array {
+    static $store = [];
+    return $store;
+}
+
+function &_accepted_pair_store(): array {
+    static $store = [];
+    return $store;
+}
+
+function &_primary_photo_store(): array {
+    static $store = [];
+    return $store;
+}
+
 function interest_between(int $viewerId, int $otherId): ?array {
-    return DB::one(
+    $store = &_interest_pair_store();
+    $key = $viewerId . ':' . $otherId;
+    if (array_key_exists($key, $store)) {
+        return $store[$key];
+    }
+    $row = DB::one(
         "SELECT *
            FROM interests
           WHERE (sender_id = ? AND receiver_id = ?)
@@ -499,10 +547,18 @@ function interest_between(int $viewerId, int $otherId): ?array {
           LIMIT 1",
         [$viewerId, $otherId, $otherId, $viewerId, $viewerId]
     );
+    return $store[$key] = ($row ?: null);
 }
 
 function accepted_interest_between(int $userId, int $otherId): ?array {
-    return DB::one(
+    $store = &_accepted_pair_store();
+    $lo = min($userId, $otherId);
+    $hi = max($userId, $otherId);
+    $key = $lo . ':' . $hi;
+    if (array_key_exists($key, $store)) {
+        return $store[$key];
+    }
+    $row = DB::one(
         "SELECT *
            FROM interests
           WHERE status = 'accepted'
@@ -512,6 +568,7 @@ function accepted_interest_between(int $userId, int $otherId): ?array {
           LIMIT 1",
         [$userId, $otherId, $otherId, $userId]
     );
+    return $store[$key] = ($row ?: null);
 }
 
 function can_message_member(int $userId, int $otherId): bool {
@@ -563,14 +620,24 @@ function message_threads(int $userId): array {
     ]);
 }
 
+function clear_unread_messages_cache(int $userId): void {
+    if ($userId > 0 && class_exists('Cache')) {
+        Cache::delete('unread_msg:' . $userId);
+    }
+}
+
 function unread_messages_count(int $userId): int {
     static $cache = [];
     if (isset($cache[$userId])) return $cache[$userId];
-    try {
-        $count = (int)(DB::val("SELECT COUNT(*) FROM messages WHERE receiver_id = ? AND read_at IS NULL", [$userId]) ?: 0);
-    } catch (\Throwable $e) {
-        $count = 0;
-    }
+    $count = class_exists('Cache')
+        ? (int) Cache::remember('unread_msg:' . $userId, 45, function () use ($userId) {
+            try {
+                return (int)(DB::val("SELECT COUNT(*) FROM messages WHERE receiver_id = ? AND read_at IS NULL", [$userId]) ?: 0);
+            } catch (\Throwable $e) {
+                return 0;
+            }
+        })
+        : (int)(DB::val("SELECT COUNT(*) FROM messages WHERE receiver_id = ? AND read_at IS NULL", [$userId]) ?: 0);
     return $cache[$userId] = $count;
 }
 
@@ -582,12 +649,48 @@ function unread_messages_count(int $userId): int {
 // routes and by the dashboard membership card.
 // =====================================================================
 
+function clear_packages_cache(): void {
+    if (class_exists('Cache')) {
+        Cache::delete('pkg_free', 'pkgs_by_id', 'pkgs_active');
+    }
+}
+
+function clear_user_membership_cache(int $userId): void {
+    if ($userId > 0 && class_exists('Cache')) {
+        Cache::delete('user_sub:' . $userId);
+    }
+}
+
+function all_active_packages(): array {
+    $load = fn() => DB::all("SELECT * FROM packages WHERE is_active = 1 ORDER BY display_order, id");
+    return class_exists('Cache') ? Cache::remember('pkgs_active', 600, $load) : $load();
+}
+
+function package_by_id(int $packageId): ?array {
+    if ($packageId <= 0) return null;
+    $map = class_exists('Cache')
+        ? Cache::remember('pkgs_by_id', 600, function () {
+            $out = [];
+            foreach (DB::all('SELECT * FROM packages') as $p) {
+                $out[(string)$p['id']] = $p;
+            }
+            return $out;
+        })
+        : null;
+    if (is_array($map)) {
+        return $map[(string)$packageId] ?? null;
+    }
+    return DB::one('SELECT * FROM packages WHERE id = ?', [$packageId]) ?: null;
+}
+
 // Canonical shape of the Free plan. Returned when a user has no active
 // paid subscription so callers can always ->['contacts_limit'] etc.
 function free_plan(): array {
     static $cached = null;
-    if ($cached === null) {
-        $cached = DB::one("SELECT * FROM packages WHERE slug = 'free' LIMIT 1") ?: [
+    if ($cached !== null) return $cached;
+
+    $loader = function () {
+        return DB::one("SELECT * FROM packages WHERE slug = 'free' LIMIT 1") ?: [
             // Hard-coded fallback if the seed never ran, so nothing crashes.
             'id' => 0, 'slug' => 'free', 'name' => 'Free',
             'price' => 0, 'currency' => 'INR', 'duration_days' => 0,
@@ -597,35 +700,45 @@ function free_plan(): array {
             'featured_days' => 0, 'always_featured' => 0,
             'advanced_search' => 0, 'see_who_viewed' => 0,
             'see_who_shortlisted' => 0, 'unlimited_photos' => 0,
-            'unlimited_search' => 0, 'premium_badge' => 0,
+            'unlimited_search' => 0, 'premium_badge' => 0, 'incognito_browsing' => 0,
             'match_suggestions' => 'Basic', 'support_tier' => 'Email',
         ];
-    }
-    return $cached;
+    };
+    return $cached = (class_exists('Cache') ? Cache::remember('pkg_free', 600, $loader) : $loader());
 }
 
 // The active subscription row for a user, or null. We opportunistically
 // expire subscriptions here too, so nobody keeps benefits past ends_at
 // even if the request-boot migration missed them.
 function current_subscription(int $userId): ?array {
-    $sub = DB::one(
-        "SELECT * FROM subscriptions
-          WHERE user_id = ? AND status = 'active'
-          ORDER BY ends_at DESC LIMIT 1",
-        [$userId]
-    );
+    static $reqCache = [];
+    if (array_key_exists($userId, $reqCache)) {
+        return $reqCache[$userId];
+    }
+
+    $loader = function () use ($userId) {
+        return DB::one(
+            "SELECT * FROM subscriptions
+              WHERE user_id = ? AND status = 'active'
+              ORDER BY ends_at DESC LIMIT 1",
+            [$userId]
+        ) ?: null;
+    };
+    $sub = class_exists('Cache') ? Cache::remember('user_sub:' . $userId, 60, $loader) : $loader();
+
     if ($sub && strtotime($sub['ends_at']) < time()) {
         DB::update('subscriptions', ['status' => 'expired'], ['id' => $sub['id']]);
-        return null;
+        clear_user_membership_cache($userId);
+        return $reqCache[$userId] = null;
     }
-    return $sub ?: null;
+    return $reqCache[$userId] = ($sub ?: null);
 }
 
 // The full plan row for a user (Free if no active sub).
 function current_plan(int $userId): array {
     $sub = current_subscription($userId);
     if (!$sub) return free_plan();
-    $pkg = DB::one('SELECT * FROM packages WHERE id = ?', [$sub['package_id']]);
+    $pkg = package_by_id((int)$sub['package_id']);
     return $pkg ?: free_plan();
 }
 
@@ -807,7 +920,7 @@ function boosts_left(int $userId, ?array $plan = null): int {
 function membership_summary(int $userId): array {
     $sub  = current_subscription($userId);
     $plan = $sub
-        ? (DB::one('SELECT * FROM packages WHERE id = ?', [$sub['package_id']]) ?: free_plan())
+        ? (package_by_id((int)$sub['package_id']) ?: free_plan())
         : free_plan();
     $daysLeft = null;
     if ($sub) {
@@ -882,11 +995,12 @@ function activate_membership(int $userId, array $pkg, string $paymentRef, float 
     if ((int)($pkg['always_featured'] ?? 0) === 1) {
         DB::q('UPDATE profiles SET featured_until = NULL WHERE user_id = ?', [$userId]);
     }
+    clear_user_membership_cache($userId);
     return (int) $subId;
 }
 
 function grant_manual_membership(int $userId, int $packageId, int $adminId, ?int $days = null): int {
-    $pkg = DB::one('SELECT * FROM packages WHERE id = ?', [$packageId]);
+    $pkg = package_by_id($packageId) ?: DB::one('SELECT * FROM packages WHERE id = ?', [$packageId]);
     if (!$pkg || (float)$pkg['price'] <= 0) {
         throw new RuntimeException('Choose a paid membership plan.');
     }
@@ -910,14 +1024,20 @@ function extend_membership(int $subscriptionId, int $days): bool {
           WHERE id = ?",
         [$days, $subscriptionId]
     );
+    clear_user_membership_cache((int)$sub['user_id']);
     return true;
 }
 
 function cancel_membership(int $subscriptionId): bool {
-    return DB::update('subscriptions', [
+    $uid = (int)(DB::val('SELECT user_id FROM subscriptions WHERE id = ?', [$subscriptionId]) ?: 0);
+    $ok = DB::update('subscriptions', [
         'status' => 'cancelled',
         'cancelled_at' => date('Y-m-d H:i:s'),
     ], ['id' => $subscriptionId]) > 0;
+    if ($ok && $uid > 0) {
+        clear_user_membership_cache($uid);
+    }
+    return $ok;
 }
 
 // Grant an add-on benefit after purchase (boost window, featured window, contacts, etc).
@@ -973,9 +1093,296 @@ function consume_plan_boost(int $userId): bool {
     return true;
 }
 
+function primary_photo_row(int $userId): ?array {
+    if ($userId <= 0) return null;
+    $store = &_primary_photo_store();
+    if (array_key_exists($userId, $store)) {
+        return $store[$userId];
+    }
+    $row = DB::one('SELECT id, user_id, path, is_private FROM photos WHERE user_id = ? ORDER BY is_primary DESC, id ASC LIMIT 1', [$userId]);
+    return $store[$userId] = ($row ?: null);
+}
+
 function primary_photo(int $userId): ?string {
-    $p = DB::val('SELECT path FROM photos WHERE user_id = ? ORDER BY is_primary DESC, id ASC LIMIT 1', [$userId]);
-    return $p ?: null;
+    $row = primary_photo_row($userId);
+    return $row ? (string)$row['path'] : null;
+}
+
+// Instant zero-network inline SVG initials avatar (avoids slow external avatar hops).
+function initials_svg_markup(string $name): string {
+    $clean = trim($name) ?: 'Seeker';
+    $parts = preg_split('/\s+/', $clean, -1, PREG_SPLIT_NO_EMPTY);
+    $initials = 'S';
+    if ($parts) {
+        $first = mb_strtoupper(mb_substr($parts[0], 0, 1));
+        $second = count($parts) > 1 ? mb_strtoupper(mb_substr(end($parts), 0, 1)) : '';
+        $initials = ($first . $second) ?: 'S';
+    }
+    $palettes = [
+        ['#D99420', '#9E3558'],
+        ['#D45B7A', '#482E63'],
+        ['#B86B0A', '#D46A76'],
+    ];
+    $pal = $palettes[abs(crc32($clean)) % count($palettes)];
+    $safeInit = htmlspecialchars($initials, ENT_XML1 | ENT_QUOTES, 'UTF-8');
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">'
+         . '<defs><linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">'
+         . '<stop offset="0%" stop-color="' . $pal[0] . '"/><stop offset="100%" stop-color="' . $pal[1] . '"/>'
+         . '</linearGradient></defs>'
+         . '<rect width="120" height="120" fill="url(#g)"/>'
+         . '<text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="#FFFDF9" '
+         . 'font-family="Georgia,serif" font-size="44" font-weight="700">' . $safeInit . '</text>'
+         . '</svg>';
+}
+
+function initials_svg_data_uri(string $name): string {
+    static $uriCache = [];
+    $key = trim($name) ?: 'Seeker';
+    if (isset($uriCache[$key])) {
+        return $uriCache[$key];
+    }
+    return $uriCache[$key] = 'data:image/svg+xml;charset=UTF-8,' . rawurlencode(initials_svg_markup($key));
+}
+
+function photo_thumb_rel(string $relPath, ?string $extOverride = null): string {
+    $clean = ltrim($relPath, '/');
+    if (str_starts_with($clean, 'uploads/')) {
+        $clean = substr($clean, 8);
+    }
+    $dir  = dirname($clean);
+    $name = pathinfo($clean, PATHINFO_FILENAME);
+    $ext  = $extOverride ?: (function_exists('imagewebp') ? 'webp' : 'jpg');
+    return ($dir !== '.' ? $dir . '/' : '') . $name . '_thumb.' . $ext;
+}
+
+function existing_photo_thumb_rel(string $relPath): ?string {
+    $clean = ltrim($relPath, '/');
+    if (str_starts_with($clean, 'uploads/')) {
+        $clean = substr($clean, 8);
+    }
+    if (str_contains($clean, '_thumb.')) {
+        return $clean;
+    }
+    $uploadsRoot = __DIR__ . '/../public/uploads/';
+    foreach (['webp', 'jpg'] as $ext) {
+        $cand = photo_thumb_rel($clean, $ext);
+        if (@is_file($uploadsRoot . $cand)) {
+            return $cand;
+        }
+    }
+    return null;
+}
+
+function resize_save_image_gd(string $srcPath, string $dstPath, int $maxDim = 1280, int $quality = 82): bool {
+    if (!function_exists('imagecreatetruecolor') || !@is_file($srcPath)) {
+        return false;
+    }
+    $info = @getimagesize($srcPath);
+    if (!$info || empty($info[0]) || empty($info[1])) {
+        return false;
+    }
+    [$w, $h, $type] = [$info[0], $info[1], $info[2]];
+    $src = match ($type) {
+        IMAGETYPE_JPEG => function_exists('imagecreatefromjpeg') ? @imagecreatefromjpeg($srcPath) : false,
+        IMAGETYPE_PNG  => function_exists('imagecreatefrompng')  ? @imagecreatefrompng($srcPath)  : false,
+        IMAGETYPE_WEBP => function_exists('imagecreatefromwebp') ? @imagecreatefromwebp($srcPath) : false,
+        default        => false,
+    };
+    if (!$src) {
+        return false;
+    }
+
+    if ($type === IMAGETYPE_JPEG && function_exists('exif_read_data')) {
+        $exif = @exif_read_data($srcPath);
+        $ort  = (int)($exif['Orientation'] ?? 1);
+        if ($ort === 3) {
+            $rot = @imagerotate($src, 180, 0);
+            if ($rot) { @imagedestroy($src); $src = $rot; }
+        } elseif ($ort === 6) {
+            $rot = @imagerotate($src, -90, 0);
+            if ($rot) { @imagedestroy($src); $src = $rot; }
+        } elseif ($ort === 8) {
+            $rot = @imagerotate($src, 90, 0);
+            if ($rot) { @imagedestroy($src); $src = $rot; }
+        }
+        $w = imagesx($src);
+        $h = imagesy($src);
+    }
+
+    $scale = ($maxDim > 0 && max($w, $h) > $maxDim) ? ($maxDim / max($w, $h)) : 1.0;
+    $newW  = max(1, (int)round($w * $scale));
+    $newH  = max(1, (int)round($h * $scale));
+
+    $dst = @imagecreatetruecolor($newW, $newH);
+    if (!$dst) {
+        @imagedestroy($src);
+        return false;
+    }
+
+    $saveWebp = str_ends_with(strtolower($dstPath), '.webp') && function_exists('imagewebp');
+    if ($saveWebp) {
+        @imagealphablending($dst, false);
+        @imagesavealpha($dst, true);
+        $transparent = @imagecolorallocatealpha($dst, 0, 0, 0, 127);
+        @imagefill($dst, 0, 0, $transparent);
+    } else {
+        $bg = @imagecolorallocate($dst, 255, 253, 249);
+        @imagefill($dst, 0, 0, $bg);
+    }
+
+    @imagecopyresampled($dst, $src, 0, 0, 0, 0, $newW, $newH, $w, $h);
+    @imagedestroy($src);
+
+    $ok = $saveWebp
+        ? @imagewebp($dst, $dstPath, $quality)
+        : (function_exists('imagejpeg') ? @imagejpeg($dst, $dstPath, $quality) : false);
+    @imagedestroy($dst);
+    return (bool)$ok;
+}
+
+function process_and_save_profile_photo(string $tmpFile, string $origExt, string $destDir, string $baseName): ?string {
+    $dir = rtrim($destDir, '/\\');
+    $outExt = function_exists('imagewebp') ? 'webp' : 'jpg';
+    $mainName = $baseName . '.' . $outExt;
+    $thumbName = $baseName . '_thumb.' . $outExt;
+    $mainFull = $dir . '/' . $mainName;
+    $thumbFull = $dir . '/' . $thumbName;
+
+    if (resize_save_image_gd($tmpFile, $mainFull, 1280, 82)) {
+        resize_save_image_gd($tmpFile, $thumbFull, 520, 78);
+        return $mainName;
+    }
+
+    // Fallback: move original safely if GD couldn't decode format
+    $rawName = $baseName . '.' . strtolower($origExt);
+    if (@move_uploaded_file($tmpFile, $dir . '/' . $rawName)) {
+        return $rawName;
+    }
+    return null;
+}
+
+function ensure_photo_thumb(string $relPath, bool $lazyCap = false): ?string {
+    $clean = ltrim($relPath, '/');
+    if (str_starts_with($clean, 'uploads/')) {
+        $clean = substr($clean, 8);
+    }
+    if ($clean === '') return null;
+
+    if ($existing = existing_photo_thumb_rel($clean)) {
+        return $existing;
+    }
+
+    static $generatedThisRequest = 0;
+    if ($lazyCap && $generatedThisRequest >= 2) {
+        return null;
+    }
+
+    $uploadsRoot = __DIR__ . '/../public/uploads/';
+    $srcFull = $uploadsRoot . $clean;
+    if (!@is_file($srcFull) || !function_exists('imagecreatetruecolor')) {
+        return null;
+    }
+
+    $generatedThisRequest++;
+    $thumbRel = photo_thumb_rel($clean);
+    if (resize_save_image_gd($srcFull, $uploadsRoot . $thumbRel, 520, 78)) {
+        return $thumbRel;
+    }
+    return null;
+}
+
+function delete_photo_files(string $relPath): void {
+    $clean = ltrim($relPath, '/');
+    if (str_starts_with($clean, 'uploads/')) {
+        $clean = substr($clean, 8);
+    }
+    if ($clean === '') return;
+
+    $uploadsRoot = realpath(__DIR__ . '/../public/uploads');
+    if (!$uploadsRoot) return;
+
+    $candidates = [
+        $clean,
+        photo_thumb_rel($clean, 'webp'),
+        photo_thumb_rel($clean, 'jpg'),
+    ];
+    foreach ($candidates as $cand) {
+        $full = realpath($uploadsRoot . '/' . $cand);
+        if ($full && str_starts_with($full, $uploadsRoot) && is_file($full)) {
+            @unlink($full);
+        }
+    }
+}
+
+function preload_member_card_data(array $rows, ?int $viewerId = null, string $idKey = 'id'): void {
+    $ids = [];
+    foreach ($rows as $row) {
+        $id = (int)($row[$idKey] ?? $row['user_id'] ?? $row['id'] ?? $row['other_id'] ?? 0);
+        if ($id > 0) {
+            $ids[$id] = $id;
+        }
+    }
+    if (!$ids) return;
+    $idList = array_values($ids);
+
+    $photoStore = &_primary_photo_store();
+    $missingPhotoIds = array_values(array_filter($idList, fn($id) => !array_key_exists($id, $photoStore)));
+    if ($missingPhotoIds) {
+        foreach ($missingPhotoIds as $id) {
+            $photoStore[$id] = null;
+        }
+        $inSql = implode(',', array_map('intval', $missingPhotoIds));
+        $photos = DB::all("SELECT id, user_id, path, is_private FROM photos WHERE user_id IN ({$inSql}) ORDER BY is_primary DESC, id ASC");
+        foreach ($photos as $ph) {
+            $uid = (int)$ph['user_id'];
+            if ($photoStore[$uid] === null) {
+                $photoStore[$uid] = $ph;
+            }
+        }
+    }
+
+    if ($viewerId !== null && $viewerId > 0) {
+        $intStore = &_interest_pair_store();
+        $accStore = &_accepted_pair_store();
+        $missingIntIds = [];
+        foreach ($idList as $id) {
+            if ($id === $viewerId) continue;
+            $lo = min($viewerId, $id);
+            $hi = max($viewerId, $id);
+            if (!array_key_exists($viewerId . ':' . $id, $intStore) || !array_key_exists($lo . ':' . $hi, $accStore)) {
+                $missingIntIds[] = $id;
+                $intStore[$viewerId . ':' . $id] = null;
+                $accStore[$lo . ':' . $hi] = null;
+            }
+        }
+        if ($missingIntIds) {
+            $inSql = implode(',', array_map('intval', $missingIntIds));
+            $rowsInt = DB::all(
+                "SELECT *
+                   FROM interests
+                  WHERE (sender_id = ? AND receiver_id IN ({$inSql}))
+                     OR (receiver_id = ? AND sender_id IN ({$inSql}))
+                  ORDER BY FIELD(status, 'accepted', 'sent', 'declined', 'cancelled'),
+                           (receiver_id = ?) DESC,
+                           updated_at DESC,
+                           id DESC",
+                [$viewerId, $viewerId, $viewerId]
+            );
+            foreach ($rowsInt as $ir) {
+                $other = ((int)$ir['sender_id'] === $viewerId) ? (int)$ir['receiver_id'] : (int)$ir['sender_id'];
+                if ($intStore[$viewerId . ':' . $other] === null) {
+                    $intStore[$viewerId . ':' . $other] = $ir;
+                }
+                if (($ir['status'] ?? '') === 'accepted') {
+                    $lo = min($viewerId, $other);
+                    $hi = max($viewerId, $other);
+                    if ($accStore[$lo . ':' . $hi] === null) {
+                        $accStore[$lo . ':' . $hi] = $ir;
+                    }
+                }
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1042,39 +1449,50 @@ function avatar_url(array $user): string {
     $uid = (int)($user['id'] ?? $user['user_id'] ?? 0);
     $viewerId = Auth::check() ? Auth::id() : null;
     if ($uid > 0) {
-        $info = member_avatar_info($user, $viewerId, $uid);
+        $info = member_avatar_info($user, $viewerId, $uid, true);
         if (!empty($info['url'])) {
             return $info['url'];
         }
     }
-    $seed = urlencode(display_member_name($user, $viewerId, $uid));
-    return "https://api.dicebear.com/9.x/initials/svg?seed={$seed}&backgroundColor=D99420,D46A76,933D47&textColor=FFFDF9";
+    return initials_svg_data_uri(display_member_name($user, $viewerId, $uid));
 }
 
 // ---------------------------------------------------------------------------
 // Member Privacy, Photo Protection, Contact Control & Blocking Helpers
 // ---------------------------------------------------------------------------
 
+function clear_blocked_cache(int ...$userIds): void {
+    if (!class_exists('Cache')) return;
+    $keys = [];
+    foreach ($userIds as $uid) {
+        if ($uid > 0) $keys[] = 'blocked:' . $uid;
+    }
+    if ($keys) Cache::delete(...$keys);
+}
+
 function blocked_user_ids(int $userId): array {
     static $cache = [];
     if ($userId <= 0) return [];
     if (isset($cache[$userId])) return $cache[$userId];
-    try {
-        $rows = DB::all(
-            'SELECT user_id, blocked_user_id FROM blocked_users WHERE user_id = ? OR blocked_user_id = ?',
-            [$userId, $userId]
-        );
-        $ids = [];
-        foreach ($rows as $r) {
-            $other = ((int)$r['user_id'] === $userId) ? (int)$r['blocked_user_id'] : (int)$r['user_id'];
-            if ($other > 0 && $other !== $userId) {
-                $ids[$other] = $other;
+    $loader = function () use ($userId) {
+        try {
+            $rows = DB::all(
+                'SELECT user_id, blocked_user_id FROM blocked_users WHERE user_id = ? OR blocked_user_id = ?',
+                [$userId, $userId]
+            );
+            $ids = [];
+            foreach ($rows as $r) {
+                $other = ((int)$r['user_id'] === $userId) ? (int)$r['blocked_user_id'] : (int)$r['user_id'];
+                if ($other > 0 && $other !== $userId) {
+                    $ids[$other] = $other;
+                }
             }
+            return array_values($ids);
+        } catch (Throwable $e) {
+            return [];
         }
-        return $cache[$userId] = array_values($ids);
-    } catch (Throwable $e) {
-        return $cache[$userId] = [];
-    }
+    };
+    return $cache[$userId] = (class_exists('Cache') ? Cache::remember('blocked:' . $userId, 300, $loader) : $loader());
 }
 
 function is_blocked_between(int $userA, int $userB): bool {
@@ -1157,6 +1575,17 @@ function sync_member_photo_storage(int $userId): void {
         } elseif ($rel !== $targetRel && is_file($dstFull)) {
             DB::update('photos', ['path' => $targetRel], ['id' => $ph['id']]);
         }
+
+        // Keep any companion thumbnail aligned in the same avatars/ vs private/ directory.
+        $nameOnly = pathinfo($base, PATHINFO_FILENAME);
+        foreach (['webp', 'jpg'] as $thumbExt) {
+            $tBase = $nameOnly . '_thumb.' . $thumbExt;
+            $tSrc  = __DIR__ . '/../public/uploads/' . ($wantPrivate ? 'avatars/' : 'private/') . $tBase;
+            $tDst  = ($wantPrivate ? $privateDir : $avatarDir) . '/' . $tBase;
+            if ($tSrc !== $tDst && is_file($tSrc)) {
+                @rename($tSrc, $tDst);
+            }
+        }
     }
 }
 
@@ -1213,28 +1642,35 @@ function can_view_photo_row(array $photoRow, ?int $viewerId = null, ?array $owne
     return true;
 }
 
-function member_photo_url(array $photoRow, ?int $viewerId = null, ?array $ownerProfile = null): ?string {
+function member_photo_url(array $photoRow, ?int $viewerId = null, ?array $ownerProfile = null, bool $preferThumb = false): ?string {
     if (!can_view_photo_row($photoRow, $viewerId, $ownerProfile)) {
         return null;
     }
     $rel = ltrim((string)($photoRow['path'] ?? ''), '/');
     if ($rel === '') return null;
     if (str_starts_with($rel, 'private/') || !empty($photoRow['is_private'])) {
-        return '/media/photo/' . (int)$photoRow['id'];
+        $url = '/media/photo/' . (int)$photoRow['id'];
+        return $preferThumb ? ($url . '?size=thumb') : $url;
+    }
+    if ($preferThumb) {
+        $thumbRel = ensure_photo_thumb($rel, true);
+        if ($thumbRel) {
+            return upload_url($thumbRel);
+        }
     }
     return upload_url($rel);
 }
 
-function member_avatar_info(array $member, ?int $viewerId = null, ?int $memberId = null): array {
+function member_avatar_info(array $member, ?int $viewerId = null, ?int $memberId = null, bool $preferThumb = true): array {
     $targetId = $memberId ?? (int)($member['id'] ?? $member['user_id'] ?? $member['other_id'] ?? 0);
     $displayName = display_member_name($member, $viewerId, $targetId);
-    $fallback = "https://api.dicebear.com/9.x/initials/svg?seed=" . urlencode($displayName) . "&backgroundColor=D99420,D46A76,933D47&textColor=FFFDF9";
+    $fallback = initials_svg_data_uri($displayName);
 
     if ($targetId <= 0) {
         return ['url' => $fallback, 'locked' => false, 'has_photo' => false];
     }
 
-    $photo = DB::one('SELECT id, user_id, path, is_private FROM photos WHERE user_id = ? ORDER BY is_primary DESC, id ASC LIMIT 1', [$targetId]);
+    $photo = primary_photo_row($targetId);
     if (!$photo) {
         return ['url' => $fallback, 'locked' => false, 'has_photo' => false];
     }
@@ -1243,7 +1679,7 @@ function member_avatar_info(array $member, ?int $viewerId = null, ?int $memberId
     if (array_key_exists('visibility', $member) && array_key_exists('photo_privacy', $member)) {
         $ownerProfile = $member;
     }
-    $url = member_photo_url($photo, $viewerId, $ownerProfile);
+    $url = member_photo_url($photo, $viewerId, $ownerProfile, $preferThumb);
     if ($url === null) {
         return ['url' => null, 'locked' => true, 'has_photo' => true];
     }

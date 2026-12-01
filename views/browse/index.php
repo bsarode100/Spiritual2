@@ -160,10 +160,11 @@ $popularPaths = [
         </div>
     <?php else: ?>
         <div class="profiles-grid">
-            <?php $viewerId = Auth::id(); foreach ($rows as $m):
+            <?php $viewerId = Auth::id(); foreach ($rows as $idx => $m):
                 $age = age_from_dob($m['dob']);
                 $mName = display_member_name($m, $viewerId, (int)$m['id']);
-                $av = member_avatar_info($m, $viewerId, (int)$m['id']); ?>
+                $av = member_avatar_info($m, $viewerId, (int)$m['id'], true);
+                $imgAttr = $idx < 3 ? 'fetchpriority="high" decoding="async"' : 'loading="lazy" decoding="async"'; ?>
                 <article class="profile-card is-clickable" onclick="navigateToProfile(event, '/member/<?= (int)$m['id'] ?>')" tabindex="0" role="button" aria-label="View profile of <?= e($mName) ?>">
                     <div class="profile-photo">
                         <?php if (!empty($av['locked'])): ?>
@@ -173,7 +174,7 @@ $popularPaths = [
                                 <span>Visible to accepted matches</span>
                             </div>
                         <?php else: ?>
-                            <img src="<?= e($av['url']) ?>" alt="<?= e($mName) ?>" loading="lazy">
+                            <img src="<?= e($av['url']) ?>" alt="<?= e($mName) ?>" <?= $imgAttr ?>>
                         <?php endif; ?>
                         <div class="photo-gradient-overlay"></div>
                         

@@ -14,25 +14,33 @@ $r->get('/uploads/avatars/{file}', function ($a) {
     $filename = basename($a['file']);
     $full = __DIR__ . '/../public/uploads/avatars/' . $filename;
     if (file_exists($full) && is_file($full)) {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
         $mime = mime_content_type($full) ?: 'image/jpeg';
         header('Content-Type: ' . $mime);
-        header('Cache-Control: public, max-age=86400');
+        header('Cache-Control: public, max-age=2592000');
         readfile($full);
         exit;
     }
-    // Graceful fallback if image is missing on disk (e.g. after container redeployment)
+    // Graceful inline SVG fallback if image is missing on disk (zero external redirect/latency)
+    $viewerId = Auth::check() ? Auth::id() : null;
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_write_close();
+    }
     $parts = explode('_', $filename, 2);
     $userName = 'Seeker';
     if (!empty($parts[0]) && is_numeric($parts[0])) {
         $uid = (int)$parts[0];
         $row = DB::one('SELECT u.id, u.name, p.hide_last_name FROM users u LEFT JOIN profiles p ON p.user_id = u.id WHERE u.id = ?', [$uid]);
         if ($row) {
-            $viewerId = Auth::check() ? Auth::id() : null;
             $userName = display_member_name($row, $viewerId, $uid);
         }
     }
-    $seed = urlencode($userName);
-    header('Location: https://api.dicebear.com/9.x/initials/svg?seed=' . $seed . '&backgroundColor=D99420,D46A76,933D47&textColor=FFFDF9', true, 302);
+    header('Content-Type: image/svg+xml; charset=UTF-8');
+    header('Cache-Control: public, max-age=86400');
+    header('X-Content-Type-Options: nosniff');
+    echo initials_svg_markup($userName);
     exit;
 });
 
@@ -40,7 +48,7 @@ $r->get('/uploads/avatars/{file}', function ($a) {
 $r->get('/media/photo/{id}', function ($a) {
     $viewerId = Auth::check() ? Auth::id() : null;
     $isAdmin  = Auth::isAdmin();
-    // Release PHP session lock immediately so parallel avatar requests never block
+    // Release PHP session lock immediately so parallel avatar requests never block navigation
     if (session_status() === PHP_SESSION_ACTIVE) {
         session_write_close();
     }
@@ -59,6 +67,12 @@ $r->get('/media/photo/{id}', function ($a) {
     if (str_starts_with($rel, 'uploads/')) {
         $rel = substr($rel, 8);
     }
+    if (($_GET['size'] ?? '') === 'thumb') {
+        $thumbRel = ensure_photo_thumb($rel, true);
+        if ($thumbRel) {
+            $rel = $thumbRel;
+        }
+    }
     $uploadsRoot = realpath(__DIR__ . '/../public/uploads');
     $full = $uploadsRoot ? realpath($uploadsRoot . '/' . $rel) : false;
     if (!$full || !$uploadsRoot || !str_starts_with($full, $uploadsRoot) || !is_file($full)) {
@@ -66,11 +80,20 @@ $r->get('/media/photo/{id}', function ($a) {
         exit;
     }
 
+    $mtime = @filemtime($full) ?: 0;
+    $size  = @filesize($full) ?: 0;
+    $etag  = '"' . md5($full . '|' . $mtime . '|' . $size) . '"';
+    header('ETag: ' . $etag);
+    header('Cache-Control: private, max-age=300');
+    header('X-Content-Type-Options: nosniff');
+    if (trim((string)($_SERVER['HTTP_IF_NONE_MATCH'] ?? '')) === $etag) {
+        http_response_code(304);
+        exit;
+    }
+
     $mime = mime_content_type($full) ?: 'image/jpeg';
     header('Content-Type: ' . $mime);
-    header('Content-Length: ' . filesize($full));
-    header('Cache-Control: private, no-store, max-age=0');
-    header('X-Content-Type-Options: nosniff');
+    header('Content-Length: ' . $size);
     readfile($full);
     exit;
 });
@@ -79,10 +102,11 @@ $r->get('/media/photo/{id}', function ($a) {
 $r->get('/', function () {
     $priorityJoin = profile_priority_join_sql();
     $prioritySelect = profile_priority_select_sql();
+    $homeViewerId = Auth::check() ? Auth::id() : null;
     $homeWhere = ["u.role = 'member'", "u.status = 'active'", "p.profile_complete = 1"];
-    if (Auth::check()) {
+    if ($homeViewerId !== null) {
         $homeWhere[] = "COALESCE(p.visibility, 'members') IN ('public', 'members')";
-        $blocked = blocked_user_ids(Auth::id());
+        $blocked = blocked_user_ids($homeViewerId);
         if ($blocked) {
             $homeWhere[] = 'u.id NOT IN (' . implode(',', array_map('intval', $blocked)) . ')';
         }
@@ -98,8 +122,9 @@ $r->get('/', function () {
                      {$priorityJoin}
                          WHERE " . implode(' AND ', $homeWhere) . "
                       ORDER BY " . profile_priority_order_sql('u.created_at DESC') . " LIMIT 6");
+    preload_member_card_data($featured, $homeViewerId);
     $stories  = DB::all("SELECT * FROM happy_stories ORDER BY is_featured DESC, id DESC LIMIT 3");
-    $packages = DB::all("SELECT * FROM packages WHERE is_active = 1 ORDER BY display_order, id");
+    $packages = all_active_packages();
     try {
         $posts = DB::all("SELECT * FROM blog_posts WHERE published = 1 ORDER BY published_at DESC LIMIT 3");
     } catch (Throwable $e) {
@@ -196,7 +221,7 @@ $r->get('/blog/{slug}', function ($a) {
 
 // ------------------- PACKAGES -------------------
 $r->get('/packages', function () {
-    $packages = DB::all('SELECT * FROM packages WHERE is_active = 1 ORDER BY display_order, id');
+    $packages = all_active_packages();
     $youpi_enabled = setting('youpi_enabled', '1') === '1';
     $rzp_enabled = (setting('razorpay_enabled') === '1'
                 && setting('razorpay_key_id') !== ''
@@ -430,6 +455,7 @@ $r->post('/member/{id}/block', function ($a) {
         DB::q('INSERT IGNORE INTO blocked_users (user_id, blocked_user_id) VALUES (?, ?)', [$me, $targetId]);
         DB::q('DELETE FROM shortlists WHERE (user_id = ? AND target_user_id = ?) OR (user_id = ? AND target_user_id = ?)',
             [$me, $targetId, $targetId, $me]);
+        clear_blocked_cache($me, $targetId);
     } catch (Throwable $e) {}
     flash('success', 'Member blocked. They can no longer view your profile or contact you.');
     redirect('/browse');
@@ -441,6 +467,7 @@ $r->post('/member/{id}/unblock', function ($a) {
     $targetId = (int) $a['id'];
     try {
         DB::q('DELETE FROM blocked_users WHERE user_id = ? AND blocked_user_id = ?', [$me, $targetId]);
+        clear_blocked_cache($me, $targetId);
     } catch (Throwable $e) {}
     flash('success', 'Member unblocked.');
     redirect('/settings#blocked');
@@ -1210,11 +1237,11 @@ $r->post('/onboarding', function () {
         $ext = strtolower(pathinfo($_FILES['photo']['name'], PATHINFO_EXTENSION));
         if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp'])) {
             $avatarDir = $GLOBALS['CFG']['uploads']['avatar_dir'] ?? (__DIR__ . '/../public/uploads/avatars');
-            if (!is_dir($avatarDir)) @mkdir($avatarDir, 0755, true);
-            $filename = 'user_' . $uid . '_' . time() . '.' . $ext;
-            $dest = $avatarDir . '/' . $filename;
-            if (move_uploaded_file($tmp, $dest)) {
-                $relPath = 'avatars/' . $filename;
+            if (!is_dir($avatarDir)) @mkdir($avatarDir, 0775, true);
+            $baseName = 'user_' . $uid . '_' . time();
+            $savedName = process_and_save_profile_photo($tmp, $ext, $avatarDir, $baseName);
+            if ($savedName) {
+                $relPath = 'avatars/' . $savedName;
                 $hasPrimary = (bool) DB::val('SELECT 1 FROM photos WHERE user_id = ? AND is_primary = 1', [$uid]);
                 DB::insert('photos', [
                     'user_id'    => $uid,
@@ -1754,38 +1781,32 @@ function send_signup_otp_email(array $pending, string $otp): bool {
 $r->get('/dashboard', function () {
     Auth::require();
     $uid = Auth::id();
+    $intRow = DB::one(
+        'SELECT COALESCE(SUM(receiver_id = ? AND status = "sent"), 0) AS recv_cnt,
+                COALESCE(SUM((sender_id = ? OR receiver_id = ?) AND status = "accepted"), 0) AS acc_cnt
+           FROM interests
+          WHERE receiver_id = ? OR sender_id = ?',
+        [$uid, $uid, $uid, $uid, $uid]
+    ) ?: ['recv_cnt' => 0, 'acc_cnt' => 0];
+    $shRow = DB::one(
+        'SELECT COALESCE(SUM(user_id = ?), 0) AS out_cnt,
+                COALESCE(SUM(target_user_id = ?), 0) AS in_cnt
+           FROM shortlists
+          WHERE user_id = ? OR target_user_id = ?',
+        [$uid, $uid, $uid, $uid]
+    ) ?: ['out_cnt' => 0, 'in_cnt' => 0];
     $stats = [
-        'interests_received' => DB::val('SELECT COUNT(*) FROM interests WHERE receiver_id = ? AND status = "sent"', [$uid]),
-        'interests_accepted' => DB::val('SELECT COUNT(*) FROM interests WHERE (sender_id = ? OR receiver_id = ?) AND status = "accepted"', [$uid,$uid]),
-        'shortlisted'        => DB::val('SELECT COUNT(*) FROM shortlists WHERE user_id = ?', [$uid]),
-        'profile_views'      => DB::val('SELECT views FROM profiles WHERE user_id = ?', [$uid]) ?: 0,
-        'shortlisted_me'     => DB::val('SELECT COUNT(*) FROM shortlists WHERE target_user_id = ?', [$uid]),
+        'interests_received' => (int)$intRow['recv_cnt'],
+        'interests_accepted' => (int)$intRow['acc_cnt'],
+        'shortlisted'        => (int)$shRow['out_cnt'],
+        'profile_views'      => (int)(DB::val('SELECT views FROM profiles WHERE user_id = ?', [$uid]) ?: 0),
+        'shortlisted_me'     => (int)$shRow['in_cnt'],
     ];
     $membership = membership_summary($uid);
-    $me = DB::one('SELECT * FROM profiles WHERE user_id = ?', [$uid]);
-    $opp = opposite_gender($me['gender'] ?? null);
     $blocked = blocked_user_ids($uid);
     $blockFilter = $blocked ? ' AND u.id NOT IN (' . implode(',', array_map('intval', $blocked)) . ')' : '';
-    // We intentionally do NOT filter by profile_complete: seekers should discover each
-    // other as soon as they register. Cards show an "in progress" badge for incomplete
-    // profiles, and actions (view/contact) prompt the viewer to finish their own bio first.
-    $matchWhere = "u.id != :uid AND u.status = 'active' AND u.role = 'member' AND COALESCE(p.visibility, 'members') != 'hidden'{$blockFilter}";
-    $matchParams = ['uid' => $uid];
-    if ($opp) {
-        $matchWhere .= ' AND p.gender = :gender';
-        $matchParams['gender'] = $opp;
-    }
-    $priorityJoin = profile_priority_join_sql();
-    $prioritySelect = profile_priority_select_sql();
-    $matches = DB::all("SELECT u.*, p.gender, p.dob, p.city, p.profession, p.about_me, p.height_cm, p.profile_complete, p.verified_tier,
-                               p.visibility, p.photo_privacy, p.hide_last_name, s.spiritual_path,
-                               {$prioritySelect}
-                        FROM users u
-                        JOIN profiles p ON p.user_id = u.id
-                   LEFT JOIN spiritual_details s ON s.user_id = u.id
-                   {$priorityJoin}
-                       WHERE {$matchWhere}
-                    ORDER BY " . profile_priority_order_sql('u.created_at DESC') . " LIMIT 6", $matchParams);
+    // Dashboard links directly to the dedicated Matches tab, so avoid querying unused match cards here.
+    $matches = [];
     $recent_interests = DB::all("SELECT i.*, u.name, u.id AS uid, p.city, p.profession, p.dob, p.hide_last_name
                                    FROM interests i
                                    JOIN users u ON u.id = i.sender_id
@@ -1793,6 +1814,7 @@ $r->get('/dashboard', function () {
                                   WHERE i.receiver_id = ?
                                     AND u.role = 'member' AND u.status = 'active'{$blockFilter}
                                ORDER BY i.created_at DESC LIMIT 5", [$uid]);
+    preload_member_card_data($recent_interests, $uid, 'uid');
     $pendingPayment = DB::one("SELECT p.*, pk.name AS package_name, pk.price AS package_price 
                                FROM payments p 
                                LEFT JOIN packages pk ON pk.id = p.package_id 
@@ -1855,6 +1877,7 @@ $r->get('/visitors', function () {
                    GROUP BY u.id, u.name, p.dob, p.city, p.profession, p.verified_tier, p.visibility, p.photo_privacy, p.hide_last_name
                    ORDER BY last_viewed_at DESC
                       LIMIT 100", [$uid, $uid]);
+    preload_member_card_data($rows, $uid);
     view('member/visitors', ['rows' => $rows]);
 });
 
@@ -1878,6 +1901,7 @@ $r->get('/shortlisted-by', function () {
                         AND u.role = 'member' AND u.status = 'active'{$blockFilter}
                    ORDER BY sh.created_at DESC
                       LIMIT 100", [$uid]);
+    preload_member_card_data($rows, $uid);
     view('member/shortlisted_by', ['rows' => $rows]);
 });
 
@@ -2051,16 +2075,16 @@ $r->post('/profile/photos', function () {
         @chmod($targetDir, 0777);
         $relPrefix = 'avatars/';
     }
-    $name = $uid . '_' . bin2hex(random_bytes(6)) . '.' . $ext;
-    $targetPath = rtrim($targetDir, '/\\') . '/' . $name;
-    if (!move_uploaded_file($f['tmp_name'], $targetPath)) {
+    $baseName = $uid . '_' . bin2hex(random_bytes(6));
+    $savedName = process_and_save_profile_photo($f['tmp_name'], $ext, $targetDir, $baseName);
+    if (!$savedName) {
         flash('error', 'Upload failed: Server could not write to uploads directory. Please ensure persistent storage permissions.');
         redirect('/profile/photos');
     }
     $isFirst = $existing === 0 ? 1 : 0;
     DB::insert('photos', [
         'user_id'    => $uid,
-        'path'       => $relPrefix . $name,
+        'path'       => $relPrefix . $savedName,
         'is_primary' => $isFirst,
         'is_private' => (!empty($_POST['is_private']) ? 1 : 0),
     ]);
@@ -2082,13 +2106,7 @@ $r->post('/profile/photos/{id}/delete', function ($a) {
     $uid = Auth::id();
     $row = DB::one('SELECT * FROM photos WHERE id = ? AND user_id = ?', [$a['id'], $uid]);
     if ($row) {
-        $rel = ltrim((string)$row['path'], '/');
-        if (str_starts_with($rel, 'uploads/')) $rel = substr($rel, 8);
-        $uploadsRoot = realpath(__DIR__ . '/../public/uploads');
-        $full = $uploadsRoot ? realpath($uploadsRoot . '/' . $rel) : false;
-        if ($full && $uploadsRoot && str_starts_with($full, $uploadsRoot) && is_file($full)) {
-            @unlink($full);
-        }
+        delete_photo_files((string)$row['path']);
         DB::q('DELETE FROM photos WHERE id = ?', [$row['id']]);
         // If we just removed the primary, promote the oldest remaining photo.
         if ((int)$row['is_primary'] === 1) {
@@ -2192,6 +2210,7 @@ $r->get('/browse', function () {
                       WHERE " . implode(' AND ', $where) . "
                    ORDER BY " . profile_priority_order_sql('u.created_at DESC') . "
                       LIMIT {$pg['limit']} OFFSET {$pg['offset']}", $params);
+    preload_member_card_data($rows, Auth::id());
 
     view('browse/index', [
         'rows' => $rows,
@@ -2244,7 +2263,8 @@ $r->get('/member/{id}', function ($a) {
     $lockedPhotoCount = 0;
     foreach ($allPhotos as $ph) {
         if (can_view_photo_row($ph, $meId, $u)) {
-            $ph['view_url'] = member_photo_url($ph, $meId, $u);
+            $ph['view_url']  = member_photo_url($ph, $meId, $u, false);
+            $ph['thumb_url'] = member_photo_url($ph, $meId, $u, true);
             $visiblePhotos[] = $ph;
         } else {
             $lockedPhotoCount++;
@@ -2500,6 +2520,7 @@ $r->get('/shortlist', function () {
                 LEFT JOIN profiles p ON p.user_id = u.id
                 LEFT JOIN spiritual_details s ON s.user_id = u.id
                     WHERE sh.user_id = ?{$blockFilter} ORDER BY sh.created_at DESC", [$uid]);
+    preload_member_card_data($rows, $uid);
     view('member/shortlist', ['rows' => $rows]);
 });
 
@@ -2532,6 +2553,7 @@ $r->get('/messages/{id}', function ($a) {
     $msgs = DB::all('SELECT * FROM messages WHERE (sender_id = ? AND receiver_id = ?) OR (sender_id = ? AND receiver_id = ?) ORDER BY created_at ASC',
         [Auth::id(), $otherId, $otherId, Auth::id()]);
     DB::q('UPDATE messages SET read_at = NOW() WHERE receiver_id = ? AND sender_id = ? AND read_at IS NULL', [Auth::id(), $otherId]);
+    clear_unread_messages_cache(Auth::id());
     $threads = message_threads(Auth::id());
     view('messages/show', ['other' => $other, 'msgs' => $msgs, 'interest' => $interest, 'threads' => $threads]);
 });
@@ -2562,6 +2584,7 @@ $r->post('/messages/{id}', function ($a) {
         $body = mb_substr($body, 0, 2000);
     }
     DB::insert('messages', ['sender_id' => Auth::id(), 'receiver_id' => $otherId, 'body' => $body]);
+    clear_unread_messages_cache($otherId);
     redirect('/messages/' . $otherId);
 });
 

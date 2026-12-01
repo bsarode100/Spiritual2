@@ -352,10 +352,11 @@
         </div>
         <div class="profiles-grid">
             <?php $homeViewerId = Auth::check() ? Auth::id() : null;
-            foreach (array_slice($featured, 0, 6) as $m):
+            foreach (array_slice($featured, 0, 6) as $idx => $m):
                 $age = age_from_dob($m['dob']);
                 $mName = display_member_name($m, $homeViewerId, (int)$m['id']);
-                $av = member_avatar_info($m, $homeViewerId, (int)$m['id']); ?>
+                $av = member_avatar_info($m, $homeViewerId, (int)$m['id'], true);
+                $imgAttr = $idx < 3 ? 'fetchpriority="high" decoding="async"' : 'loading="lazy" decoding="async"'; ?>
                 <article class="profile-card">
                     <div class="profile-photo">
                         <?php if (!empty($av['locked'])): ?>
@@ -365,7 +366,7 @@
                                 <span>Visible to accepted matches</span>
                             </div>
                         <?php else: ?>
-                            <img src="<?= e($av['url']) ?>" alt="<?= e($mName) ?>" loading="lazy">
+                            <img src="<?= e($av['url']) ?>" alt="<?= e($mName) ?>" <?= $imgAttr ?>>
                         <?php endif; ?>
                         <div class="photo-gradient-overlay"></div>
                         

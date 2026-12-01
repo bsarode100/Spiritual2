@@ -10,6 +10,16 @@ $env = function(string $key, $default = null) {
     return $default;
 };
 
+$redisUrl    = (string)$env('REDIS_URL', '');
+$redisParsed = $redisUrl !== '' ? (@parse_url($redisUrl) ?: []) : [];
+$redisScheme = strtolower((string)($redisParsed['scheme'] ?? 'tcp'));
+$redisHost   = (string)($redisParsed['host'] ?? $env('REDIS_HOST', ''));
+$redisPort   = (int)($redisParsed['port'] ?? $env('REDIS_PORT', 6379));
+$redisUser   = isset($redisParsed['user']) ? urldecode((string)$redisParsed['user']) : (string)$env('REDIS_USERNAME', '');
+$redisPass   = isset($redisParsed['pass']) ? urldecode((string)$redisParsed['pass']) : (string)$env('REDIS_PASSWORD', '');
+$redisPath   = trim((string)($redisParsed['path'] ?? ''), '/');
+$redisDb     = ($redisPath !== '' && is_numeric($redisPath)) ? (int)$redisPath : (int)$env('REDIS_DB', 0);
+
 return [
     'app' => [
         'name'     => $env('APP_NAME', 'SpiritualShaadi'),
@@ -18,6 +28,14 @@ return [
         'debug'    => filter_var($env('APP_DEBUG', 'false'), FILTER_VALIDATE_BOOLEAN),
         'timezone' => $env('APP_TIMEZONE', 'Asia/Kolkata'),
         'key'      => $env('APP_KEY', 'change-me-in-production'),
+    ],
+    'redis' => [
+        'host'     => $redisHost,
+        'port'     => $redisPort,
+        'user'     => $redisUser,
+        'password' => $redisPass,
+        'db'       => $redisDb,
+        'tls'      => in_array($redisScheme, ['tls', 'rediss'], true),
     ],
     'db' => [
         'host'     => $env('DB_HOST', 'db'),

@@ -62,14 +62,15 @@ $canUnlockContact = plan_can($viewerPlan, 'view_contacts') && ($contactsLeft ===
                 $primary = array_filter($photos, fn($p) => $p['is_primary']);
                 $primary = $primary ? array_values($primary)[0] : $photos[0];
                 $primaryUrl = $primary['view_url'] ?? member_photo_url($primary, $viewerId, $u); ?>
-                <img src="<?= e($primaryUrl) ?>" alt="<?= e($displayName) ?>" id="profileMainPhoto">
+                <img src="<?= e($primaryUrl) ?>" alt="<?= e($displayName) ?>" id="profileMainPhoto" fetchpriority="high" decoding="async">
                 <?php if (count($photos) > 1): ?>
                     <div class="profile-thumb-strip">
                         <?php foreach ($photos as $ph):
                             $phUrl = $ph['view_url'] ?? member_photo_url($ph, $viewerId, $u);
+                            $phThumb = $ph['thumb_url'] ?? member_photo_url($ph, $viewerId, $u, true) ?? $phUrl;
                             if (!$phUrl) continue; ?>
-                            <button type="button" class="profile-thumb-btn" onclick="var m=document.getElementById('profileMainPhoto');if(m)m.src='<?= e($phUrl) ?>';" aria-label="View photo">
-                                <img src="<?= e($phUrl) ?>" alt="">
+                            <button type="button" class="profile-thumb-btn" data-full="<?= e($phUrl) ?>" onclick="var m=document.getElementById('profileMainPhoto');if(m)m.src=this.dataset.full;" aria-label="View photo">
+                                <img src="<?= e($phThumb) ?>" alt="" loading="lazy" decoding="async">
                             </button>
                         <?php endforeach; ?>
                     </div>

@@ -257,6 +257,7 @@ $r->get('/admin/packages/new', $admin(function () {
 
 $r->post('/admin/packages', $admin(function () {
     DB::insert('packages', admin_pkg_data());
+    clear_packages_cache();
     flash('success','Package added.');
     redirect('/admin/packages');
 }));
@@ -269,6 +270,7 @@ $r->get('/admin/packages/{id}/edit', $admin(function ($a) {
 
 $r->post('/admin/packages/{id}', $admin(function ($a) {
     DB::update('packages', admin_pkg_data(), ['id' => $a['id']]);
+    clear_packages_cache();
     flash('success','Package updated.');
     redirect('/admin/packages');
 }));
@@ -276,9 +278,11 @@ $r->post('/admin/packages/{id}', $admin(function ($a) {
 $r->post('/admin/packages/{id}/delete', $admin(function ($a) {
     try {
         DB::q('DELETE FROM packages WHERE id = ?', [$a['id']]);
+        clear_packages_cache();
         flash('success','Package deleted.');
     } catch (Throwable $e) {
         DB::update('packages', ['is_active' => 0], ['id' => $a['id']]);
+        clear_packages_cache();
         flash('success','Package has subscribers, so it was hidden instead of deleted.');
     }
     redirect('/admin/packages');
@@ -484,6 +488,7 @@ $r->post('/admin/verification/pricing', $admin(function () {
             DB::insert('site_settings', ['setting_key' => $key, 'setting_value' => (string)$value]);
         }
     }
+    clear_settings_cache();
     flash('success','Verification pricing updated.');
     redirect('/admin/verification');
 }));
@@ -682,6 +687,7 @@ $r->post('/admin/settings', $admin(function () {
             DB::insert('site_settings', ['setting_key' => $k, 'setting_value' => $v]);
         }
     }
+    clear_settings_cache();
     flash('success','Settings saved.');
     redirect('/admin/settings');
 }));
@@ -737,6 +743,7 @@ $r->post('/admin/payment-details', $admin(function () use ($PAYMENT_KEYS) {
             DB::insert('site_settings', ['setting_key' => $k, 'setting_value' => $v]);
         }
     }
+    clear_settings_cache();
     flash('success','Payment details saved. Members will see them on /payment-details.');
     redirect('/admin/payment-details');
 }));
@@ -780,6 +787,7 @@ $r->post('/admin/razorpay', $admin(function () use ($RAZORPAY_KEYS) {
             DB::insert('site_settings', ['setting_key' => $k, 'setting_value' => $v]);
         }
     }
+    clear_settings_cache();
     flash('success','Razorpay settings saved.');
     redirect('/admin/razorpay');
 }));
@@ -867,6 +875,7 @@ $r->post('/admin/youpi', $admin(function () use ($YOUPI_KEYS) {
             DB::insert('site_settings', ['setting_key' => $k, 'setting_value' => $v]);
         }
     }
+    clear_settings_cache();
     flash('success', 'YouPI UPI Gateway settings saved.');
     redirect('/admin/youpi');
 }));
