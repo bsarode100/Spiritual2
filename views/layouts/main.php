@@ -56,7 +56,7 @@
 </head>
 <?php
 $_isChatPage = preg_match('#^/messages/\d+#', parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH));
-$_isNativeApp = str_contains($_SERVER['HTTP_USER_AGENT'] ?? '', 'SpiritualShaadiApp');
+$_isNativeApp = is_native_app();
 $_bodyClasses = [];
 if ($_isChatPage) $_bodyClasses[] = 'is-chat-page';
 if ($_isNativeApp) $_bodyClasses[] = 'is-native-app';

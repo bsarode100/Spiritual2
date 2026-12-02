@@ -12,6 +12,7 @@
                 return;
             }
             const navRect = nav ? nav.getBoundingClientRect() : null;
+            // Ensure nav is never clipped below 0 even on bouncy mobile scrollovers
             const topOffset = navRect ? Math.max(0, Math.floor(navRect.bottom)) : 70;
             const bottomNav = document.querySelector('.mobile-bottom-nav');
             const bottomStyle = bottomNav ? getComputedStyle(bottomNav) : null;
@@ -22,6 +23,7 @@
             // +1px prevents subpixel hairline gaps between drawer and bottom nav
             const avail = Math.max(220, Math.round(vh - topOffset - bottomH + 1));
             links.style.maxHeight = avail + 'px';
+            // Note: do NOT set overflow:hidden on body (that breaks position:sticky .nav on scroll in WebView/Chrome)
             document.body.classList.add('mobile-menu-open');
         };
 
@@ -44,10 +46,35 @@
         };
 
         toggle.addEventListener('click', toggleMenu);
-        window.addEventListener('resize', syncDrawerBounds);
+        window.addEventListener('resize', () => {
+            if (window.innerWidth > 1040 && links.classList.contains('open')) {
+                closeMenu();
+                return;
+            }
+            syncDrawerBounds();
+        });
+        window.addEventListener('scroll', () => {
+            if (links.classList.contains('open')) {
+                syncDrawerBounds();
+            }
+        }, { passive: true });
         if (window.visualViewport) {
             window.visualViewport.addEventListener('resize', syncDrawerBounds);
         }
+
+        // Lock touch background scrolling safely when drawer is open without breaking position:sticky
+        document.addEventListener('touchmove', (e) => {
+            if (links.classList.contains('open') && !e.target.closest('.nav-links')) {
+                e.preventDefault();
+            }
+        }, { passive: false });
+
+        // Close drawer when any navigation link inside is tapped (covers same-page hash anchors too)
+        links.addEventListener('click', (e) => {
+            if (e.target.closest('a')) {
+                closeMenu();
+            }
+        });
 
         // Close on click outside
         document.addEventListener('click', (e) => {
@@ -603,11 +630,11 @@
         });
     }
 
-    // Automatic smooth-scrolling for inputs/textareas when mobile virtual keyboard opens
+    // Automatic smooth-scrolling only for text/typing inputs when mobile virtual keyboard opens
     document.addEventListener('focusin', (e) => {
-        if (!e.target) return;
+        if (!e.target || document.body.classList.contains('is-chat-page')) return;
         const tag = e.target.tagName;
-        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+        if (tag === 'TEXTAREA' || (tag === 'INPUT' && !['checkbox', 'radio', 'submit', 'button', 'file', 'hidden'].includes((e.target.type || 'text').toLowerCase()))) {
             setTimeout(() => {
                 try {
                     e.target.scrollIntoView({ behavior: 'smooth', block: 'center' });

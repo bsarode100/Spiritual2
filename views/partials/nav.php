@@ -93,7 +93,7 @@
                 <a href="/login" class="btn btn-ghost btn-sm nav-desktop-link">Sign In</a>
                 <a href="/register" class="btn btn-primary btn-sm">Join Free</a>
             <?php endif; ?>
-            <button class="mobile-toggle" aria-label="Menu">
+            <button type="button" class="mobile-toggle" aria-label="Menu" aria-expanded="false">
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
             </button>
         </div>

@@ -26,6 +26,18 @@ function url(string $path = '/'): string {
     return rtrim(($GLOBALS['CFG']['app']['url'] ?? ''), '/') . $path;
 }
 
+function is_native_app(): bool {
+    $ua  = $_SERVER['HTTP_USER_AGENT'] ?? '';
+    $xrw = $_SERVER['HTTP_X_REQUESTED_WITH'] ?? '';
+    return !empty($_COOKIE['is_native_app'])
+        || !empty($_SERVER['HTTP_X_SPIRITUALSHAADI_APP'])
+        || str_contains($ua, 'SpiritualShaadiApp')
+        || str_contains($xrw, 'com.spiritualshaadi')
+        || str_contains($xrw, 'spiritualshaadi')
+        || (str_contains($ua, 'Android') && str_contains($ua, 'Version/') && str_contains($ua, 'Chrome/'))
+        || (str_contains($ua, 'Android') && str_contains($ua, '; wv'));
+}
+
 function asset(string $path): string {
     $clean = ltrim($path, '/');
     $filePath = __DIR__ . '/../public/assets/' . $clean;

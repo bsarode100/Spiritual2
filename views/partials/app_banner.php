@@ -5,17 +5,7 @@
  * Remembers user dismissal via localStorage (7-day cooldown).
  * Automatically suppressed inside the native Android app across all versions.
  */
-$ua  = $_SERVER['HTTP_USER_AGENT'] ?? '';
-$xrw = $_SERVER['HTTP_X_REQUESTED_WITH'] ?? '';
-$isNativeApp = !empty($_COOKIE['is_native_app'])
-    || !empty($_SERVER['HTTP_X_SPIRITUALSHAADI_APP'])
-    || str_contains($ua, 'SpiritualShaadiApp')
-    || str_contains($xrw, 'com.spiritualshaadi')
-    || str_contains($xrw, 'spiritualshaadi')
-    || (str_contains($ua, 'Android') && str_contains($ua, 'Version/') && str_contains($ua, 'Chrome/'))
-    || (str_contains($ua, 'Android') && str_contains($ua, '; wv'));
-
-if ($isNativeApp) {
+if (is_native_app()) {
     return; // Completely suppress banner on server side for Android app
 }
 
