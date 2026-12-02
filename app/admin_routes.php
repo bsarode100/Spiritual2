@@ -25,28 +25,133 @@ $r->get('/admin', $admin(function () {
         'subscribers' => DB::val("SELECT COUNT(*) FROM subscriptions WHERE status = 'active' AND ends_at >= NOW()"),
         'revenue' => DB::val("SELECT COALESCE(SUM(amount), 0) FROM payments WHERE status = 'paid' AND purchase_type = 'package'"),
     ];
-    $recent = DB::all("SELECT u.id, u.name, u.email, u.created_at, p.gender, p.city
-                       FROM users u LEFT JOIN profiles p ON p.user_id = u.id
-                       WHERE u.role='member' ORDER BY u.created_at DESC LIMIT 8");
-    view('admin/dashboard', compact('stats','recent'), 'admin');
+
+    $activityStats = DB::one(
+        "SELECT
+            SUM(CASE WHEN COALESCE(last_active_at, last_login_at) >= DATE_SUB(NOW(), INTERVAL 15 MINUTE) THEN 1 ELSE 0 END) AS online_total,
+            SUM(CASE WHEN COALESCE(last_active_at, last_login_at) >= DATE_SUB(NOW(), INTERVAL 15 MINUTE) AND last_platform = 'app' THEN 1 ELSE 0 END) AS online_app,
+            SUM(CASE WHEN COALESCE(last_active_at, last_login_at) >= DATE_SUB(NOW(), INTERVAL 24 HOUR) THEN 1 ELSE 0 END) AS active_24h,
+            SUM(CASE WHEN COALESCE(last_active_at, last_login_at) >= DATE_SUB(NOW(), INTERVAL 24 HOUR) AND last_platform = 'app' THEN 1 ELSE 0 END) AS active_24h_app,
+            SUM(CASE WHEN COALESCE(last_active_at, last_login_at) >= DATE_SUB(NOW(), INTERVAL 7 DAY) THEN 1 ELSE 0 END) AS active_7d,
+            SUM(CASE WHEN COALESCE(last_active_at, last_login_at) >= DATE_SUB(NOW(), INTERVAL 7 DAY) AND last_platform = 'app' THEN 1 ELSE 0 END) AS active_7d_app,
+            SUM(CASE WHEN signup_platform = 'app' THEN 1 ELSE 0 END) AS signups_app,
+            SUM(CASE WHEN signup_platform = 'web' THEN 1 ELSE 0 END) AS signups_web
+           FROM users
+          WHERE role = 'member' AND status = 'active'"
+    ) ?: [];
+
+    $recentlyActive = DB::all(
+        "SELECT u.id, u.name, u.email, u.last_active_at, u.last_login_at, u.last_platform,
+                TIMESTAMPDIFF(SECOND, COALESCE(u.last_active_at, u.last_login_at), NOW()) AS active_ago_sec,
+                p.gender, p.city
+           FROM users u
+           LEFT JOIN profiles p ON p.user_id = u.id
+          WHERE u.role = 'member'
+            AND COALESCE(u.last_active_at, u.last_login_at) IS NOT NULL
+          ORDER BY COALESCE(u.last_active_at, u.last_login_at) DESC
+          LIMIT 12"
+    );
+
+    $signupSources = DB::all(
+        "SELECT
+            COALESCE(NULLIF(signup_source, ''), 'legacy') AS src,
+            signup_platform AS platform,
+            COUNT(*) AS total_cnt,
+            SUM(CASE WHEN created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY) THEN 1 ELSE 0 END) AS d30_cnt,
+            SUM(CASE WHEN created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY) THEN 1 ELSE 0 END) AS d7_cnt
+           FROM users
+          WHERE role = 'member'
+          GROUP BY src, platform
+          ORDER BY d30_cnt DESC, total_cnt DESC
+          LIMIT 12"
+    );
+
+    $recent = DB::all(
+        "SELECT u.id, u.name, u.email, u.created_at, u.signup_platform, u.signup_source, u.last_platform,
+                p.gender, p.city
+           FROM users u
+           LEFT JOIN profiles p ON p.user_id = u.id
+          WHERE u.role = 'member'
+          ORDER BY u.created_at DESC
+          LIMIT 8"
+    );
+
+    view('admin/dashboard', compact('stats', 'activityStats', 'recentlyActive', 'signupSources', 'recent'), 'admin');
 }));
 
 // ---------- USERS ----------
 $r->get('/admin/users', $admin(function () {
-    $q = trim($_GET['q'] ?? '');
-    $where = ["u.role = 'member'"];
+    $q        = trim((string)($_GET['q'] ?? ''));
+    $activity = (string)($_GET['activity'] ?? '');
+    $platform = (string)($_GET['platform'] ?? '');
+    $source   = trim((string)($_GET['source'] ?? ''));
+    $sort     = ($_GET['sort'] ?? 'joined') === 'active' ? 'active' : 'joined';
+
+    $where  = ["u.role = 'member'"];
     $params = [];
-    if ($q) {
-        $where[] = "(u.name LIKE :q OR u.email LIKE :q)";
-        $params['q'] = "%$q%";
+
+    if ($q !== '') {
+        $like = '%' . $q . '%';
+        $where[] = "(u.name LIKE :q1 OR u.email LIKE :q2 OR u.signup_source LIKE :q3 OR u.signup_campaign LIKE :q4)";
+        $params['q1'] = $like;
+        $params['q2'] = $like;
+        $params['q3'] = $like;
+        $params['q4'] = $like;
     }
-    $rows = DB::all("SELECT u.*, p.gender, p.dob, p.city FROM users u LEFT JOIN profiles p ON p.user_id = u.id
-                     WHERE " . implode(' AND ', $where) . " ORDER BY u.created_at DESC LIMIT 200", $params);
-    view('admin/users_index', ['rows' => $rows, 'q' => $q], 'admin');
+    if ($activity === 'online') {
+        $where[] = "COALESCE(u.last_active_at, u.last_login_at) >= DATE_SUB(NOW(), INTERVAL 15 MINUTE)";
+    } elseif ($activity === '24h') {
+        $where[] = "COALESCE(u.last_active_at, u.last_login_at) >= DATE_SUB(NOW(), INTERVAL 24 HOUR)";
+    } elseif ($activity === '7d') {
+        $where[] = "COALESCE(u.last_active_at, u.last_login_at) >= DATE_SUB(NOW(), INTERVAL 7 DAY)";
+    } elseif ($activity === 'inactive_30d') {
+        $where[] = "(COALESCE(u.last_active_at, u.last_login_at) IS NULL OR COALESCE(u.last_active_at, u.last_login_at) < DATE_SUB(NOW(), INTERVAL 30 DAY))";
+    }
+    if (in_array($platform, ['app', 'web'], true)) {
+        $where[] = "(u.last_platform = :plat OR u.signup_platform = :plat2)";
+        $params['plat']  = $platform;
+        $params['plat2'] = $platform;
+    }
+    if ($source !== '') {
+        if ($source === 'legacy') {
+            $where[] = "(u.signup_source IS NULL OR u.signup_source = '')";
+        } else {
+            $where[] = "u.signup_source = :src";
+            $params['src'] = $source;
+        }
+    }
+
+    $orderSql = $sort === 'active'
+        ? "COALESCE(u.last_active_at, u.last_login_at) DESC, u.created_at DESC"
+        : "u.created_at DESC";
+
+    $rows = DB::all(
+        "SELECT u.*,
+                TIMESTAMPDIFF(SECOND, COALESCE(u.last_active_at, u.last_login_at), NOW()) AS active_ago_sec,
+                p.gender, p.dob, p.city
+           FROM users u
+           LEFT JOIN profiles p ON p.user_id = u.id
+          WHERE " . implode(' AND ', $where) . "
+          ORDER BY {$orderSql}
+          LIMIT 200",
+        $params
+    );
+
+    $availableSources = DB::all(
+        "SELECT DISTINCT COALESCE(NULLIF(signup_source, ''), 'legacy') AS src
+           FROM users
+          WHERE role = 'member'
+          ORDER BY src"
+    );
+
+    view('admin/users_index', compact('rows', 'q', 'activity', 'platform', 'source', 'sort', 'availableSources'), 'admin');
 }));
 
 $r->get('/admin/users/{id}', $admin(function ($a) {
-    $u  = DB::one('SELECT * FROM users WHERE id = ?', [$a['id']]);
+    $u = DB::one(
+        'SELECT *, TIMESTAMPDIFF(SECOND, COALESCE(last_active_at, last_login_at), NOW()) AS active_ago_sec FROM users WHERE id = ?',
+        [$a['id']]
+    );
     if (!$u) { http_response_code(404); view('errors/404'); return; }
     $p  = DB::one('SELECT * FROM profiles WHERE user_id = ?', [$a['id']]);
     $sp = DB::one('SELECT * FROM spiritual_details WHERE user_id = ?', [$a['id']]);
@@ -951,8 +1056,11 @@ $r->get('/admin/photos', $admin(function () {
     $where = ['ph.status = :status'];
     $params = ['status' => $status];
     if ($q !== '') {
-        $where[] = '(u.name LIKE :q OR u.email LIKE :q OR ph.rejection_reason LIKE :q)';
-        $params['q'] = '%' . $q . '%';
+        $like = '%' . $q . '%';
+        $where[] = '(u.name LIKE :q1 OR u.email LIKE :q2 OR ph.rejection_reason LIKE :q3)';
+        $params['q1'] = $like;
+        $params['q2'] = $like;
+        $params['q3'] = $like;
     }
     $whereSql = implode(' AND ', $where);
 

@@ -1046,6 +1046,7 @@ $r->post('/register', function () {
         'gender'        => $gender,
         'dob'           => $dob,
         'created_at'    => time(),
+        'attribution'   => current_visitor_attribution(),
     ];
     $_SESSION['signup_otp_email'] = $email;
     if (!issue_signup_otp($_SESSION['pending_signup'])) {
@@ -1132,6 +1133,10 @@ $r->post('/verify-signup-otp', function () {
     DB::update('signup_otps', ['used_at' => date('Y-m-d H:i:s')], ['id' => $row['id']]);
     DB::q('UPDATE signup_otps SET used_at = NOW() WHERE email = ? AND used_at IS NULL', [$email]);
 
+    $attr = is_array($pending['attribution'] ?? null)
+        ? $pending['attribution']
+        : current_visitor_attribution();
+
     $uid = DB::insert('users', [
         'name'              => $pending['name'],
         'email'             => $email,
@@ -1140,6 +1145,11 @@ $r->post('/verify-signup-otp', function () {
         'role'              => 'member',
         'status'            => 'active',
         'email_verified_at' => date('Y-m-d H:i:s'),
+        'signup_platform'   => $attr['signup_platform'] ?? (is_native_app() ? 'app' : 'web'),
+        'signup_source'     => $attr['signup_source'] ?? null,
+        'signup_medium'     => $attr['signup_medium'] ?? null,
+        'signup_campaign'   => $attr['signup_campaign'] ?? null,
+        'signup_referrer'   => $attr['signup_referrer'] ?? null,
     ]);
     DB::insert('profiles', [
         'user_id'          => $uid,

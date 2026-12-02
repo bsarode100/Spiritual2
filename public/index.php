@@ -38,7 +38,7 @@ DB::init($CFG['db']);
 $reqPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
 $isMediaRequest = str_starts_with($reqPath, '/media/') || str_starts_with($reqPath, '/uploads/');
 
-$schemaVersion = '20261202_photo_mod1';
+$schemaVersion = '20261202_analytics1';
 $schemaMarker  = rtrim(sys_get_temp_dir(), '/\\') . '/ss_schema_' . md5(__DIR__ . '|' . $schemaVersion . '|' . ($CFG['db']['host'] ?? '') . '|' . ($CFG['db']['database'] ?? ''));
 $needsMigrations = !$isMediaRequest && !@is_file($schemaMarker);
 
@@ -195,10 +195,18 @@ try {
     // ---- Additive columns for durable data capture (safe on both fresh + existing installs) ----
     // Each ALTER is wrapped so pre-existing columns don't throw.
     foreach ([
-        // users: verification + activity signals
+        // users: verification + activity signals + acquisition tracking
         "ALTER TABLE `users` ADD COLUMN `email_verified_at` DATETIME NULL AFTER `status`",
         "ALTER TABLE `users` ADD COLUMN `phone_verified_at` DATETIME NULL AFTER `email_verified_at`",
         "ALTER TABLE `users` ADD COLUMN `last_active_at`    DATETIME NULL AFTER `last_login_at`",
+        "ALTER TABLE `users` ADD COLUMN `last_platform`     ENUM('web','app') DEFAULT NULL AFTER `last_active_at`",
+        "ALTER TABLE `users` ADD COLUMN `signup_platform`   ENUM('web','app') DEFAULT NULL AFTER `last_platform`",
+        "ALTER TABLE `users` ADD COLUMN `signup_source`     VARCHAR(80) DEFAULT NULL AFTER `signup_platform`",
+        "ALTER TABLE `users` ADD COLUMN `signup_medium`     VARCHAR(60) DEFAULT NULL AFTER `signup_source`",
+        "ALTER TABLE `users` ADD COLUMN `signup_campaign`   VARCHAR(100) DEFAULT NULL AFTER `signup_medium`",
+        "ALTER TABLE `users` ADD COLUMN `signup_referrer`   VARCHAR(255) DEFAULT NULL AFTER `signup_campaign`",
+        "ALTER TABLE `users` ADD KEY `users_role_last_active_idx` (`role`, `last_active_at`)",
+        "ALTER TABLE `users` ADD KEY `users_role_signup_source_idx` (`role`, `signup_platform`, `signup_source`)",
 
         // profiles: privacy + fields families ask for
         "ALTER TABLE `profiles` ADD COLUMN `created_for` VARCHAR(30) DEFAULT 'self' AFTER `user_id`",
@@ -715,6 +723,21 @@ if (!$isMediaRequest) {
 }
 
 Auth::resumeFromRememberCookie();
+
+$isBgOrAsset = $isMediaRequest
+    || str_starts_with($reqPath, '/assets/')
+    || str_starts_with($reqPath, '/checkout/status')
+    || str_starts_with($reqPath, '/api/');
+
+if (!$isBgOrAsset) {
+    if (empty($_SESSION['uid']) && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
+        capture_visitor_attribution();
+    }
+    if (!empty($_SESSION['uid']) && !str_starts_with($reqPath, '/admin')) {
+        Auth::touchActivity();
+    }
+}
+
 csrf_check();
 
 $r = new Router();

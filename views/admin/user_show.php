@@ -10,7 +10,30 @@
     <div class="info-row"><span class="k">Phone</span><span class="v"><?= e($u['phone'] ?: '—') ?></span></div>
     <div class="info-row"><span class="k">Status</span><span class="v"><span class="pill <?= $u['status']==='active'?'green':'red' ?>"><?= e($u['status']) ?></span></span></div>
     <div class="info-row"><span class="k">Joined</span><span class="v"><?= date('F j, Y g:i a', strtotime($u['created_at'])) ?></span></div>
+    <div class="info-row"><span class="k">Last Active</span><span class="v">
+        <?php
+        $agoSec = isset($u['active_ago_sec']) ? (int)$u['active_ago_sec'] : null;
+        $activeTs = ($u['last_active_at'] ?? null) ?: ($u['last_login_at'] ?? null);
+        ?>
+        <?php if ($agoSec !== null && $agoSec <= 900): ?><span class="online-dot"></span> <?php endif; ?>
+        <?= e(relative_time_label($activeTs, $agoSec)) ?>
+        <?php if ($activeTs): ?><span style="color: var(--c-muted); font-size: .82rem;">(<?= date('M j, Y g:i a', strtotime($activeTs)) ?>)</span><?php endif; ?>
+        <?= format_platform_badge($u['last_platform'] ?? null) ?>
+    </span></div>
     <div class="info-row"><span class="k">Last Login</span><span class="v"><?= $u['last_login_at'] ? date('M j, Y g:i a', strtotime($u['last_login_at'])) : 'Never' ?></span></div>
+    <div class="info-row"><span class="k">Registered From</span><span class="v">
+        <?= format_platform_badge($u['signup_platform'] ?? null) ?>
+        <strong><?= e(format_signup_source_label($u['signup_source'] ?? null, $u['signup_platform'] ?? null)) ?></strong>
+        <?php if (!empty($u['signup_medium']) && $u['signup_medium'] !== 'none'): ?>
+            <span style="color: var(--c-muted);"> · <?= e($u['signup_medium']) ?></span>
+        <?php endif; ?>
+        <?php if (!empty($u['signup_campaign'])): ?>
+            <span style="color: var(--c-muted);"> · campaign: <?= e($u['signup_campaign']) ?></span>
+        <?php endif; ?>
+        <?php if (!empty($u['signup_referrer'])): ?>
+            <div style="font-size: .78rem; color: var(--c-muted); margin-top: .2rem; word-break: break-all;">Referrer: <?= e($u['signup_referrer']) ?></div>
+        <?php endif; ?>
+    </span></div>
 
     <div style="margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--c-cream-2); display: flex; gap: .5rem; flex-wrap: wrap;">
         <form method="post" action="/admin/users/<?= (int)$u['id'] ?>/reset-link" style="margin: 0;">

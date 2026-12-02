@@ -2175,3 +2175,202 @@ function indian_states(): array {
         'Puducherry',
     ];
 }
+
+function normalize_attr_token(?string $raw, int $maxLen = 80): string {
+    $clean = strtolower(trim((string)$raw));
+    $clean = preg_replace('/[^a-z0-9._-]+/', '_', $clean);
+    $clean = trim((string)$clean, '_.-');
+    return substr($clean, 0, $maxLen);
+}
+
+function parse_external_referrer(?string $referer, string $ownHost): ?array {
+    $raw = trim((string)$referer);
+    if ($raw === '') return null;
+    $host = strtolower((string)(parse_url($raw, PHP_URL_HOST) ?? ''));
+    if ($host === '') return null;
+    $host = preg_replace('/^www\./', '', $host);
+    $own  = preg_replace('/^www\./', '', strtolower(preg_replace('/:\d+$/', '', $ownHost)));
+    if ($own !== '' && $host === $own) {
+        return null;
+    }
+
+    $source = $host;
+    $medium = 'referral';
+    if (str_contains($host, 'google.')) {
+        $source = 'google';
+        $medium = 'organic';
+    } elseif (str_contains($host, 'instagram.')) {
+        $source = 'instagram';
+        $medium = 'social';
+    } elseif (str_contains($host, 'facebook.') || $host === 'fb.com' || str_ends_with($host, '.fb.com')) {
+        $source = 'facebook';
+        $medium = 'social';
+    } elseif (str_contains($host, 'youtube.') || $host === 'youtu.be') {
+        $source = 'youtube';
+        $medium = 'social';
+    } elseif (str_contains($host, 'whatsapp.') || $host === 'wa.me') {
+        $source = 'whatsapp';
+        $medium = 'social';
+    } elseif ($host === 't.co' || str_contains($host, 'twitter.') || $host === 'x.com') {
+        $source = 'x';
+        $medium = 'social';
+    } elseif (str_contains($host, 'linkedin.') || $host === 'lnkd.in') {
+        $source = 'linkedin';
+        $medium = 'social';
+    } elseif (str_contains($host, 'bing.com') || str_contains($host, 'duckduckgo.') || str_contains($host, 'yahoo.')) {
+        $source = 'search';
+        $medium = 'organic';
+    }
+
+    return [
+        'source'   => substr($source, 0, 80),
+        'medium'   => $medium,
+        'referrer' => substr($raw, 0, 250),
+    ];
+}
+
+function capture_visitor_attribution(): void {
+    $cookieRaw = (string)($_COOKIE['ss_attr'] ?? '');
+    $existing = is_array($_SESSION['visitor_attr'] ?? null) ? $_SESSION['visitor_attr'] : null;
+    if (!$existing && $cookieRaw !== '') {
+        $decoded = json_decode($cookieRaw, true);
+        if (is_array($decoded)) {
+            $existing = $decoded;
+        }
+    }
+
+    $utmSource   = normalize_attr_token($_GET['utm_source'] ?? null, 80);
+    $utmMedium   = normalize_attr_token($_GET['utm_medium'] ?? null, 60);
+    $utmCampaign = normalize_attr_token($_GET['utm_campaign'] ?? null, 100);
+    if ($utmSource === '' && !empty($_GET['gclid'])) {
+        $utmSource = 'google';
+        $utmMedium = $utmMedium ?: 'cpc';
+    } elseif ($utmSource === '' && !empty($_GET['fbclid'])) {
+        $utmSource = 'facebook';
+        $utmMedium = $utmMedium ?: 'cpc';
+    } elseif ($utmSource === '' && !empty($_GET['igshid'])) {
+        $utmSource = 'instagram';
+        $utmMedium = $utmMedium ?: 'social';
+    }
+
+    $extRef = parse_external_referrer($_SERVER['HTTP_REFERER'] ?? null, (string)($_SERVER['HTTP_HOST'] ?? ''));
+
+    // Preserve first-touch source unless explicit campaign tags arrive or no prior non-direct source exists
+    $hasPriorExternal = !empty($existing['source']) && !in_array($existing['source'], ['direct', 'android_app'], true);
+    if ($utmSource === '' && $hasPriorExternal) {
+        $_SESSION['visitor_attr'] = $existing;
+        return;
+    }
+
+    $next = $existing ?: [];
+    if ($utmSource !== '') {
+        $next['source']   = $utmSource;
+        $next['medium']   = $utmMedium !== '' ? $utmMedium : 'campaign';
+        $next['campaign'] = $utmCampaign !== '' ? $utmCampaign : ($next['campaign'] ?? null);
+        if ($extRef && empty($next['referrer'])) {
+            $next['referrer'] = $extRef['referrer'];
+        }
+    } elseif ($extRef) {
+        $next['source']   = $extRef['source'];
+        $next['medium']   = $extRef['medium'];
+        $next['referrer'] = $extRef['referrer'];
+    } elseif (!$existing) {
+        $next['source'] = is_native_app() ? 'android_app' : 'direct';
+        $next['medium'] = is_native_app() ? 'app' : 'none';
+    } else {
+        $_SESSION['visitor_attr'] = $existing;
+        return;
+    }
+
+    $_SESSION['visitor_attr'] = $next;
+    $json = json_encode($next, JSON_UNESCAPED_SLASHES);
+    if ($json !== false && !headers_sent()) {
+        $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+            || strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
+        setcookie('ss_attr', $json, [
+            'expires'  => time() + (30 * 86400),
+            'path'     => '/',
+            'secure'   => $isHttps,
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ]);
+    }
+}
+
+function current_visitor_attribution(): array {
+    $data = is_array($_SESSION['visitor_attr'] ?? null) ? $_SESSION['visitor_attr'] : null;
+    if (!$data && !empty($_COOKIE['ss_attr'])) {
+        $decoded = json_decode((string)$_COOKIE['ss_attr'], true);
+        if (is_array($decoded)) {
+            $data = $decoded;
+        }
+    }
+    $platform = is_native_app() ? 'app' : 'web';
+    $source   = trim((string)($data['source'] ?? ''));
+    $medium   = trim((string)($data['medium'] ?? ''));
+    if ($source === '' || ($platform === 'app' && $source === 'direct')) {
+        $source = $platform === 'app' ? 'android_app' : 'direct';
+    }
+    if ($medium === '' || ($platform === 'app' && $medium === 'none')) {
+        $medium = $platform === 'app' ? 'app' : 'none';
+    }
+    $campaign = trim((string)($data['campaign'] ?? ''));
+    $referrer = trim((string)($data['referrer'] ?? ''));
+
+    return [
+        'signup_platform' => $platform,
+        'signup_source'   => substr($source, 0, 80),
+        'signup_medium'   => substr($medium, 0, 60),
+        'signup_campaign' => $campaign !== '' ? substr($campaign, 0, 100) : null,
+        'signup_referrer' => $referrer !== '' ? substr($referrer, 0, 255) : null,
+    ];
+}
+
+function relative_time_label(?string $dt, ?int $secondsAgo = null): string {
+    if (!$dt && $secondsAgo === null) return 'Never';
+    $diff = $secondsAgo;
+    if ($diff === null) {
+        $ts = strtotime((string)$dt);
+        if (!$ts) return 'Never';
+        $diff = time() - $ts;
+    }
+    if ($diff < 90) return 'Just now';
+    if ($diff < 3600) return (int)floor($diff / 60) . 'm ago';
+    if ($diff < 86400) return (int)floor($diff / 3600) . 'h ago';
+    if ($diff < 30 * 86400) return (int)floor($diff / 86400) . 'd ago';
+    return $dt ? date('M j, Y', strtotime($dt)) : '30d+ ago';
+}
+
+function format_platform_badge(?string $platform): string {
+    if ($platform === 'app') {
+        return '<span class="pill plat-app">📱 App</span>';
+    }
+    if ($platform === 'web') {
+        return '<span class="pill plat-web">🌐 Web</span>';
+    }
+    return '<span class="pill plat-unknown">—</span>';
+}
+
+function format_signup_source_label(?string $source, ?string $platform = null): string {
+    $src = strtolower(trim((string)$source));
+    $labels = [
+        'android_app' => '📱 Android App',
+        'google'      => '🔍 Google',
+        'instagram'   => '📸 Instagram',
+        'facebook'    => '👥 Facebook',
+        'youtube'     => '▶️ YouTube',
+        'whatsapp'    => '💬 WhatsApp',
+        'x'           => 'X / Twitter',
+        'linkedin'    => 'LinkedIn',
+        'search'      => '🔍 Search',
+        'direct'      => '🌐 Direct',
+        'legacy'      => 'Before tracking',
+    ];
+    if ($src !== '' && isset($labels[$src])) {
+        return $labels[$src];
+    }
+    if ($src !== '') {
+        return ucfirst($src);
+    }
+    return $platform === 'app' ? '📱 Android App' : 'Before tracking';
+}

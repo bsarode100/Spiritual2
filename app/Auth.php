@@ -24,7 +24,14 @@ class Auth {
     public static function login(int $id, bool $remember = false): void {
         session_regenerate_id(true);
         $_SESSION['uid'] = $id;
-        DB::q('UPDATE users SET last_login_at = NOW() WHERE id = ?', [$id]);
+        $platform = function_exists('is_native_app') && is_native_app() ? 'app' : 'web';
+        try {
+            DB::q('UPDATE users SET last_login_at = NOW(), last_active_at = NOW(), last_platform = ? WHERE id = ?', [$platform, $id]);
+        } catch (Throwable $e) {
+            DB::q('UPDATE users SET last_login_at = NOW() WHERE id = ?', [$id]);
+        }
+        $_SESSION['_last_act_ts'] = time();
+        $_SESSION['_last_act_plat'] = $platform;
         if ($remember) {
             self::issueRememberToken($id);
         } else {
@@ -117,7 +124,14 @@ class Auth {
 
             session_regenerate_id(true);
             $_SESSION['uid'] = (int)$row['user_id'];
-            DB::q('UPDATE users SET last_login_at = NOW() WHERE id = ?', [(int)$row['user_id']]);
+            $platform = function_exists('is_native_app') && is_native_app() ? 'app' : 'web';
+            try {
+                DB::q('UPDATE users SET last_login_at = NOW(), last_active_at = NOW(), last_platform = ? WHERE id = ?', [$platform, (int)$row['user_id']]);
+            } catch (Throwable $e) {
+                DB::q('UPDATE users SET last_login_at = NOW() WHERE id = ?', [(int)$row['user_id']]);
+            }
+            $_SESSION['_last_act_ts'] = time();
+            $_SESSION['_last_act_plat'] = $platform;
 
             // Throttle validator rotation by 60s so parallel asset/media requests stay consistent.
             $lastUsed = !empty($row['last_used_at']) ? strtotime((string)$row['last_used_at']) : 0;
@@ -190,6 +204,24 @@ class Auth {
             return true;
         }
         return (int)($_SERVER['SERVER_PORT'] ?? 0) === 443;
+    }
+
+    public static function touchActivity(bool $force = false): void {
+        $uid = (int)($_SESSION['uid'] ?? 0);
+        if ($uid <= 0) return;
+
+        $platform = function_exists('is_native_app') && is_native_app() ? 'app' : 'web';
+        $lastTs = (int)($_SESSION['_last_act_ts'] ?? 0);
+        $lastPlat = (string)($_SESSION['_last_act_plat'] ?? '');
+        if (!$force && $lastTs > 0 && (time() - $lastTs) < 300 && $lastPlat === $platform) {
+            return;
+        }
+
+        $_SESSION['_last_act_ts'] = time();
+        $_SESSION['_last_act_plat'] = $platform;
+        try {
+            DB::q('UPDATE users SET last_active_at = NOW(), last_platform = ? WHERE id = ?', [$platform, $uid]);
+        } catch (Throwable $e) { /* pre-migration fallback */ }
     }
 
     public static function require(): void {
