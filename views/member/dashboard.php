@@ -1,5 +1,6 @@
 <?php
 /** @var array $stats, $matches, $recent_interests, $membership */
+/** @var array|null $rejectedPhoto */
 $me = Auth::user();
 $plan = $membership['plan'];
 $contactsText = $membership['contacts_left'] === null ? 'Unlimited' : (string)(int)$membership['contacts_left'];
@@ -43,6 +44,18 @@ $shortlistsText = $membership['shortlists_left'] === null ? 'Unlimited' : (strin
                 </div>
                 <a href="/profile/edit" class="btn btn-ghost btn-sm">Edit Profile</a>
             </div>
+
+            <?php if (!empty($rejectedPhoto)): ?>
+                <div class="photo-reject-banner mb-4" role="alert">
+                    <div class="photo-reject-banner-title">⚠ Action Needed: Your profile photo was removed</div>
+                    <p class="photo-reject-banner-msg">
+                        <strong>Reason:</strong> <?= e(trim((string)($rejectedPhoto['rejection_reason'] ?? '')) ?: 'Photo does not show a clear front-facing portrait of yourself.') ?>
+                    </p>
+                    <div style="margin-top: 0.7rem;">
+                        <a href="/profile/photos" class="btn btn-primary btn-sm">Upload Clear Face Photo →</a>
+                    </div>
+                </div>
+            <?php endif; ?>
 
             <?php if (!empty($pendingPayment)): ?>
                 <div class="pending-payment-card mb-4" style="background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%); border: 2px solid #f59e0b; border-radius: 14px; padding: 1.15rem 1.4rem; color: #92400e; box-shadow: 0 4px 6px -1px rgba(245, 158, 11, 0.1);">

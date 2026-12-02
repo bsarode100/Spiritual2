@@ -430,12 +430,12 @@ $isIndia = ($savedCountry === '' || strcasecmp($savedCountry, 'India') === 0);
                     <div class="field mb-4">
                         <label>Profile Photograph <span class="text-danger">*</span> <small class="text-muted">(Minimum 1 clear photograph required)</small></label>
                         <div class="photo-upload-dropzone" id="photoDropzone" onclick="document.getElementById('photoFileInput').click()">
-                            <input type="file" name="photo" id="photoFileInput" accept="image/jpeg,image/png,image/webp" style="display: none;" onchange="handlePhotoPreview(this)">
+                            <input type="file" name="photo" id="photoFileInput" accept="image/jpeg,image/png,image/webp" style="display: none;" onchange="handlePhotoPreview(this)" data-face-check="true" data-face-status="#onboardingFaceStatus">
                             <div class="photo-dropzone-content" id="photoDropzoneContent">
                                 <div class="dropzone-icon">📸</div>
                                 <div class="dropzone-text">
                                     <strong>Tap or click to upload your photograph</strong>
-                                    <p>Clear, recent portrait photos receive 5x more meaningful responses.</p>
+                                    <p>Upload a clear, front-facing photo of yourself (no idols, celebrities, or objects).</p>
                                     <span class="btn btn-sm btn-ghost">Select Photo</span>
                                 </div>
                             </div>
@@ -444,6 +444,7 @@ $isIndia = ($savedCountry === '' || strcasecmp($savedCountry, 'India') === 0);
                                 <button type="button" class="btn-remove-preview" onclick="removePhotoPreview(event)">✕ Change</button>
                             </div>
                         </div>
+                        <div id="onboardingFaceStatus" class="face-check-status" role="status" aria-live="polite" style="display: none;"></div>
                         <?php if ($photoCount > 0): ?>
                             <div class="mt-2 text-success" style="font-size: .88rem;">
                                 ✓ You already have <?= $photoCount ?> photo(s) uploaded. You can upload an additional primary photo or proceed.
@@ -645,6 +646,7 @@ function handlePhotoPreview(input) {
     if (input.files && input.files[0]) {
         const reader = new FileReader();
         reader.onload = function(e) {
+            if (!input.files || !input.files[0]) return;
             document.getElementById('photoPreviewImg').src = e.target.result;
             document.getElementById('photoDropzoneContent').style.display = 'none';
             document.getElementById('photoPreviewBox').style.display = 'block';
@@ -654,9 +656,18 @@ function handlePhotoPreview(input) {
 }
 
 function removePhotoPreview(e) {
-    e.stopPropagation();
-    document.getElementById('photoFileInput').value = '';
+    if (e && typeof e.stopPropagation === 'function') {
+        e.stopPropagation();
+        const statusEl = document.getElementById('onboardingFaceStatus');
+        if (statusEl) {
+            statusEl.textContent = '';
+            statusEl.style.display = 'none';
+        }
+    }
+    const input = document.getElementById('photoFileInput');
+    if (input) input.value = '';
     document.getElementById('photoPreviewBox').style.display = 'none';
     document.getElementById('photoDropzoneContent').style.display = 'block';
 }
 </script>
+<script type="module" src="<?= asset('js/photo-face-check.js') ?>"></script>

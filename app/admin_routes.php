@@ -934,3 +934,195 @@ $r->post('/admin/profile', $admin(function () {
     }
     redirect('/admin/profile');
 }));
+
+// ---------- PHOTO MODERATION (POST-PUBLISH REJECT WITH MESSAGE) ----------
+$r->get('/admin/photos', $admin(function () {
+    $status = ($_GET['status'] ?? 'approved') === 'rejected' ? 'rejected' : 'approved';
+    $q = trim((string)($_GET['q'] ?? ''));
+    $page = max(1, (int)($_GET['page'] ?? 1));
+    $perPage = 24;
+    $offset = ($page - 1) * $perPage;
+
+    $stats = [
+        'approved' => (int) DB::val("SELECT COUNT(*) FROM photos WHERE status = 'approved'"),
+        'rejected' => (int) DB::val("SELECT COUNT(*) FROM photos WHERE status = 'rejected'"),
+    ];
+
+    $where = ['ph.status = :status'];
+    $params = ['status' => $status];
+    if ($q !== '') {
+        $where[] = '(u.name LIKE :q OR u.email LIKE :q OR ph.rejection_reason LIKE :q)';
+        $params['q'] = '%' . $q . '%';
+    }
+    $whereSql = implode(' AND ', $where);
+
+    $total = (int) DB::val(
+        "SELECT COUNT(*) FROM photos ph JOIN users u ON u.id = ph.user_id WHERE {$whereSql}",
+        $params
+    );
+    $totalPages = max(1, (int) ceil($total / $perPage));
+    if ($page > $totalPages) {
+        $page = $totalPages;
+        $offset = ($page - 1) * $perPage;
+    }
+
+    $rows = DB::all(
+        "SELECT ph.*, u.name AS user_name, u.email AS user_email, pr.city AS user_city, pr.gender AS user_gender
+           FROM photos ph
+           JOIN users u ON u.id = ph.user_id
+           LEFT JOIN profiles pr ON pr.user_id = u.id
+          WHERE {$whereSql}
+          ORDER BY ph.id DESC
+          LIMIT {$perPage} OFFSET {$offset}",
+        $params
+    );
+
+    $presets = [
+        'Please upload a clear portrait photo of yourself (no deities, idols, celebrities, or cartoons).',
+        'Non-human object or scenery detected. Only real photos of yourself are permitted.',
+        'Face is unclear, too dark, cropped, or covered. Please upload a clear front-facing photo.',
+        'Screenshots, text quotes, or promotional banners are not allowed as profile photos.',
+    ];
+
+    view('admin/photos', compact('rows', 'stats', 'status', 'q', 'page', 'total', 'totalPages', 'presets'), 'admin');
+}));
+
+$safeAdminPhotoReturn = static function (string $fallback = '/admin/photos'): string {
+    $ret = trim((string)($_POST['return_to'] ?? ''));
+    if ($ret !== '' && str_starts_with($ret, '/admin/photos') && !str_contains($ret, '://')) {
+        return $ret;
+    }
+    return $fallback;
+};
+
+$r->post('/admin/photos/{id}/reject', $admin(function ($a) use ($safeAdminPhotoReturn) {
+    $photo = DB::one('SELECT * FROM photos WHERE id = ?', [(int)$a['id']]);
+    if (!$photo) {
+        flash('error', 'Photo not found.');
+        redirect($safeAdminPhotoReturn());
+    }
+
+    $preset = trim((string)($_POST['reason_preset'] ?? ''));
+    $custom = trim((string)($_POST['reason_custom'] ?? ''));
+    $reason = ($preset === '__custom__' || $preset === '') ? $custom : ($custom !== '' ? $custom : $preset);
+    if ($reason === '') {
+        flash('error', 'Please select or enter a rejection message so the member knows what to fix.');
+        redirect($safeAdminPhotoReturn());
+    }
+    if (function_exists('mb_substr')) {
+        $reason = mb_substr($reason, 0, 250);
+    } else {
+        $reason = substr($reason, 0, 250);
+    }
+
+    $ownerId = (int)$photo['user_id'];
+    DB::update('photos', [
+        'status'           => 'rejected',
+        'rejection_reason' => $reason,
+        'is_primary'       => 0,
+    ], ['id' => (int)$photo['id']]);
+
+    if ((int)$photo['is_primary'] === 1) {
+        $next = DB::val("SELECT id FROM photos WHERE user_id = ? AND status = 'approved' ORDER BY id ASC LIMIT 1", [$ownerId]);
+        if ($next) {
+            DB::q('UPDATE photos SET is_primary = 1 WHERE id = ?', [(int)$next]);
+        }
+    }
+
+    sync_member_photo_storage($ownerId);
+    recompute_profile_complete($ownerId);
+
+    try {
+        DB::insert('audit_log', [
+            'actor_id'    => Auth::id(),
+            'action'      => 'photo.reject',
+            'target_type' => 'photo',
+            'target_id'   => (int)$photo['id'],
+            'ip'          => $_SERVER['REMOTE_ADDR'] ?? null,
+        ]);
+    } catch (Throwable $e) {}
+
+    $owner = DB::one('SELECT name, email FROM users WHERE id = ?', [$ownerId]);
+    if ($owner && !empty($owner['email'])) {
+        try {
+            $siteName = setting('site_name', 'SpiritualShaadi');
+            $siteUrl  = rtrim(setting('site_url', ''), '/');
+            $photosLink = ($siteUrl !== '' ? $siteUrl : '') . '/profile/photos';
+            send_transactional_mail(
+                $owner['email'],
+                'Action needed: Your profile photo was removed — ' . $siteName,
+                "Namaste {$owner['name']},\n\nOne of your profile photos was hidden by our moderation team.\n\nReason: {$reason}\n\nPlease upload a clear, front-facing photo of yourself so your profile stays active and visible to matches:\n{$photosLink}\n\nWarm regards,\n{$siteName}"
+            );
+        } catch (Throwable $e) {}
+    }
+
+    flash('success', 'Photo #' . (int)$photo['id'] . ' rejected and member notified.');
+    redirect($safeAdminPhotoReturn());
+}));
+
+$r->post('/admin/photos/{id}/restore', $admin(function ($a) use ($safeAdminPhotoReturn) {
+    $photo = DB::one('SELECT * FROM photos WHERE id = ?', [(int)$a['id']]);
+    if (!$photo) {
+        flash('error', 'Photo not found.');
+        redirect($safeAdminPhotoReturn('/admin/photos?status=rejected'));
+    }
+
+    $ownerId = (int)$photo['user_id'];
+    $hasPrimary = (bool) DB::val("SELECT 1 FROM photos WHERE user_id = ? AND is_primary = 1 AND status = 'approved'", [$ownerId]);
+
+    DB::update('photos', [
+        'status'           => 'approved',
+        'rejection_reason' => null,
+        'is_primary'       => $hasPrimary ? (int)$photo['is_primary'] : 1,
+    ], ['id' => (int)$photo['id']]);
+
+    sync_member_photo_storage($ownerId);
+    recompute_profile_complete($ownerId);
+
+    try {
+        DB::insert('audit_log', [
+            'actor_id'    => Auth::id(),
+            'action'      => 'photo.restore',
+            'target_type' => 'photo',
+            'target_id'   => (int)$photo['id'],
+            'ip'          => $_SERVER['REMOTE_ADDR'] ?? null,
+        ]);
+    } catch (Throwable $e) {}
+
+    flash('success', 'Photo #' . (int)$photo['id'] . ' restored to approved.');
+    redirect($safeAdminPhotoReturn('/admin/photos?status=rejected'));
+}));
+
+$r->post('/admin/photos/{id}/delete', $admin(function ($a) use ($safeAdminPhotoReturn) {
+    $photo = DB::one('SELECT * FROM photos WHERE id = ?', [(int)$a['id']]);
+    if (!$photo) {
+        flash('error', 'Photo not found.');
+        redirect($safeAdminPhotoReturn());
+    }
+
+    $ownerId = (int)$photo['user_id'];
+    delete_photo_files((string)$photo['path']);
+    DB::q('DELETE FROM photos WHERE id = ?', [(int)$photo['id']]);
+
+    if ((int)$photo['is_primary'] === 1) {
+        $next = DB::val("SELECT id FROM photos WHERE user_id = ? AND status = 'approved' ORDER BY id ASC LIMIT 1", [$ownerId]);
+        if ($next) {
+            DB::q('UPDATE photos SET is_primary = 1 WHERE id = ?', [(int)$next]);
+        }
+    }
+
+    recompute_profile_complete($ownerId);
+
+    try {
+        DB::insert('audit_log', [
+            'actor_id'    => Auth::id(),
+            'action'      => 'photo.delete',
+            'target_type' => 'photo',
+            'target_id'   => (int)$photo['id'],
+            'ip'          => $_SERVER['REMOTE_ADDR'] ?? null,
+        ]);
+    } catch (Throwable $e) {}
+
+    flash('success', 'Photo #' . (int)$photo['id'] . ' permanently deleted.');
+    redirect($safeAdminPhotoReturn());
+}));

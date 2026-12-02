@@ -38,7 +38,7 @@ DB::init($CFG['db']);
 $reqPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
 $isMediaRequest = str_starts_with($reqPath, '/media/') || str_starts_with($reqPath, '/uploads/');
 
-$schemaVersion = '20261201_perf2';
+$schemaVersion = '20261202_photo_mod1';
 $schemaMarker  = rtrim(sys_get_temp_dir(), '/\\') . '/ss_schema_' . md5(__DIR__ . '|' . $schemaVersion . '|' . ($CFG['db']['host'] ?? '') . '|' . ($CFG['db']['database'] ?? ''));
 $needsMigrations = !$isMediaRequest && !@is_file($schemaMarker);
 
@@ -222,7 +222,9 @@ try {
 
         // photos: moderation + private-photo gating (default approved so nothing existing hides)
         "ALTER TABLE `photos` ADD COLUMN `status` ENUM('pending','approved','rejected') NOT NULL DEFAULT 'approved' AFTER `is_primary`",
-        "ALTER TABLE `photos` ADD COLUMN `is_private` TINYINT(1) NOT NULL DEFAULT 0 AFTER `status`",
+        "ALTER TABLE `photos` ADD COLUMN `rejection_reason` VARCHAR(255) DEFAULT NULL AFTER `status`",
+        "ALTER TABLE `photos` ADD COLUMN `is_private` TINYINT(1) NOT NULL DEFAULT 0 AFTER `rejection_reason`",
+        "ALTER TABLE `photos` ADD KEY `photos_status_id_idx` (`status`, `id`)",
         // Normalize any photos stored with duplicate "uploads/" prefix
         "UPDATE `photos` SET `path` = SUBSTRING(`path`, 9) WHERE `path` LIKE 'uploads/%'",
 

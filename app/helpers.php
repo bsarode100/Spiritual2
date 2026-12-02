@@ -470,7 +470,7 @@ function profile_missing_fields(int $userId): array {
                 p.community, p.caste, p.country, p.state, p.city, p.education, p.profession, p.annual_income,
                 p.diet, p.about_me,
                 s.spiritual_path, s.guru, s.spiritual_organization, s.ishta_devata,
-                (SELECT COUNT(*) FROM photos WHERE user_id = u.id) AS photo_count
+                (SELECT COUNT(*) FROM photos WHERE user_id = u.id AND status != 'rejected') AS photo_count
            FROM users u
            LEFT JOIN profiles p ON p.user_id = u.id
            LEFT JOIN spiritual_details s ON s.user_id = u.id
@@ -1111,7 +1111,7 @@ function primary_photo_row(int $userId): ?array {
     if (array_key_exists($userId, $store)) {
         return $store[$userId];
     }
-    $row = DB::one('SELECT id, user_id, path, is_private FROM photos WHERE user_id = ? ORDER BY is_primary DESC, id ASC LIMIT 1', [$userId]);
+    $row = DB::one("SELECT id, user_id, path, is_private, status FROM photos WHERE user_id = ? AND status = 'approved' ORDER BY is_primary DESC, id ASC LIMIT 1", [$userId]);
     return $store[$userId] = ($row ?: null);
 }
 
@@ -1344,7 +1344,7 @@ function preload_member_card_data(array $rows, ?int $viewerId = null, string $id
             $photoStore[$id] = null;
         }
         $inSql = implode(',', array_map('intval', $missingPhotoIds));
-        $photos = DB::all("SELECT id, user_id, path, is_private FROM photos WHERE user_id IN ({$inSql}) ORDER BY is_primary DESC, id ASC");
+        $photos = DB::all("SELECT id, user_id, path, is_private, status FROM photos WHERE user_id IN ({$inSql}) AND status = 'approved' ORDER BY is_primary DESC, id ASC");
         foreach ($photos as $ph) {
             $uid = (int)$ph['user_id'];
             if ($photoStore[$uid] === null) {
@@ -1568,14 +1568,14 @@ function sync_member_photo_storage(int $userId): void {
     $privateDir = rtrim(ensure_private_photo_dir(), '/\\');
     if (!is_dir($avatarDir)) @mkdir($avatarDir, 0775, true);
 
-    $photos = DB::all('SELECT id, path, is_private FROM photos WHERE user_id = ?', [$userId]);
+    $photos = DB::all('SELECT id, path, is_private, status FROM photos WHERE user_id = ?', [$userId]);
     foreach ($photos as $ph) {
         $rel = ltrim((string)$ph['path'], '/');
         if (str_starts_with($rel, 'uploads/')) $rel = substr($rel, 8);
         $base = basename($rel);
         if ($base === '' || $base === '.' || $base === '..') continue;
 
-        $wantPrivate = ($photoPrivacy === 'accepted_only') || !empty($ph['is_private']);
+        $wantPrivate = (($ph['status'] ?? 'approved') === 'rejected') || ($photoPrivacy === 'accepted_only') || !empty($ph['is_private']);
         $targetRel = ($wantPrivate ? 'private/' : 'avatars/') . $base;
         $srcFull   = __DIR__ . '/../public/uploads/' . $rel;
         $dstFull   = ($wantPrivate ? $privateDir : $avatarDir) . '/' . $base;
@@ -1632,6 +1632,9 @@ function can_view_photo_row(array $photoRow, ?int $viewerId = null, ?array $owne
     if (($viewerId !== null && $viewerId === $ownerId) || Auth::isAdmin()) {
         return true;
     }
+    if (($photoRow['status'] ?? 'approved') === 'rejected') {
+        return false;
+    }
     if ($viewerId !== null && is_blocked_between($viewerId, $ownerId)) {
         return false;
     }
@@ -1660,7 +1663,7 @@ function member_photo_url(array $photoRow, ?int $viewerId = null, ?array $ownerP
     }
     $rel = ltrim((string)($photoRow['path'] ?? ''), '/');
     if ($rel === '') return null;
-    if (str_starts_with($rel, 'private/') || !empty($photoRow['is_private'])) {
+    if (str_starts_with($rel, 'private/') || !empty($photoRow['is_private']) || (($photoRow['status'] ?? 'approved') === 'rejected')) {
         $url = '/media/photo/' . (int)$photoRow['id'];
         return $preferThumb ? ($url . '?size=thumb') : $url;
     }

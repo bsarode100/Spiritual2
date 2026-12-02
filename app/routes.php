@@ -1162,7 +1162,7 @@ $r->get('/onboarding', function () {
     $user = Auth::user();
     $profile = DB::one('SELECT * FROM profiles WHERE user_id = ?', [$uid]) ?: [];
     $spiritual = DB::one('SELECT * FROM spiritual_details WHERE user_id = ?', [$uid]) ?: [];
-    $photoCount = (int) DB::val('SELECT COUNT(*) FROM photos WHERE user_id = ?', [$uid]);
+    $photoCount = (int) DB::val("SELECT COUNT(*) FROM photos WHERE user_id = ? AND status != 'rejected'", [$uid]);
 
     // If profile is already 100% complete, redirect to browse
     if (!empty($profile['profile_complete'])) {
@@ -1242,7 +1242,7 @@ $r->post('/onboarding', function () {
             $savedName = process_and_save_profile_photo($tmp, $ext, $avatarDir, $baseName);
             if ($savedName) {
                 $relPath = 'avatars/' . $savedName;
-                $hasPrimary = (bool) DB::val('SELECT 1 FROM photos WHERE user_id = ? AND is_primary = 1', [$uid]);
+                $hasPrimary = (bool) DB::val("SELECT 1 FROM photos WHERE user_id = ? AND is_primary = 1 AND status = 'approved'", [$uid]);
                 DB::insert('photos', [
                     'user_id'    => $uid,
                     'path'       => $relPath,
@@ -1821,7 +1821,21 @@ $r->get('/dashboard', function () {
                                WHERE p.user_id = ? AND p.status = 'created' AND p.gateway_payment_id IS NOT NULL AND p.gateway_payment_id != '' 
                                ORDER BY p.id DESC LIMIT 1", [$uid]);
 
-    view('member/dashboard', compact('stats','matches','recent_interests','membership','pendingPayment'));
+    $approvedPhotoCount = (int) DB::val("SELECT COUNT(*) FROM photos WHERE user_id = ? AND status = 'approved'", [$uid]);
+    $rejectedPhoto = null;
+    if ($approvedPhotoCount === 0) {
+        $rejectedPhoto = DB::one(
+            "SELECT id, rejection_reason FROM photos WHERE user_id = ? AND status = 'rejected' ORDER BY id DESC LIMIT 1",
+            [$uid]
+        ) ?: null;
+    } else {
+        $latestPhoto = DB::one('SELECT id, status, rejection_reason FROM photos WHERE user_id = ? ORDER BY id DESC LIMIT 1', [$uid]);
+        if ($latestPhoto && ($latestPhoto['status'] ?? '') === 'rejected') {
+            $rejectedPhoto = $latestPhoto;
+        }
+    }
+
+    view('member/dashboard', compact('stats','matches','recent_interests','membership','pendingPayment','rejectedPhoto'));
 });
 
 // ------------------- BILLING (member payment history) -------------------
@@ -1916,7 +1930,7 @@ $r->get('/profile/edit', function () {
     // Users who save a partial profile and browse away otherwise have no signal
     // that Express Interest is still gated on them.
     $missing = profile_missing_fields($uid);
-    $photoCount = (int) DB::val('SELECT COUNT(*) FROM photos WHERE user_id = ?', [$uid]);
+    $photoCount = (int) DB::val("SELECT COUNT(*) FROM photos WHERE user_id = ? AND status != 'rejected'", [$uid]);
     view('profile/edit', compact('profile','spiritual','horoscope','missing','photoCount'));
 });
 
@@ -2049,7 +2063,7 @@ $r->post('/profile/photos', function () {
     Auth::require();
     $cfg = $GLOBALS['CFG']['uploads'];
     $uid = Auth::id();
-    $existing = (int) DB::val('SELECT COUNT(*) FROM photos WHERE user_id = ?', [$uid]);
+    $existing = (int) DB::val("SELECT COUNT(*) FROM photos WHERE user_id = ? AND status != 'rejected'", [$uid]);
     $photoLimit = profile_photo_limit($uid);
     if ($photoLimit !== null && $existing >= $photoLimit) {
         flash('error','Your current plan allows at most ' . $photoLimit . ' photos. Upgrade for unlimited profile photos.');
@@ -2081,11 +2095,13 @@ $r->post('/profile/photos', function () {
         flash('error', 'Upload failed: Server could not write to uploads directory. Please ensure persistent storage permissions.');
         redirect('/profile/photos');
     }
-    $isFirst = $existing === 0 ? 1 : 0;
+    $hasPrimary = (bool) DB::val("SELECT 1 FROM photos WHERE user_id = ? AND is_primary = 1 AND status = 'approved'", [$uid]);
+    $isFirst = $hasPrimary ? 0 : 1;
     DB::insert('photos', [
         'user_id'    => $uid,
         'path'       => $relPrefix . $savedName,
         'is_primary' => $isFirst,
+        'status'     => 'approved',
         'is_private' => (!empty($_POST['is_private']) ? 1 : 0),
     ]);
     recompute_profile_complete($uid);
@@ -2096,8 +2112,14 @@ $r->post('/profile/photos', function () {
 
 $r->post('/profile/photos/{id}/primary', function ($a) {
     Auth::require();
-    DB::q('UPDATE photos SET is_primary = 0 WHERE user_id = ?', [Auth::id()]);
-    DB::q('UPDATE photos SET is_primary = 1 WHERE id = ? AND user_id = ?', [$a['id'], Auth::id()]);
+    $uid = Auth::id();
+    $target = DB::one("SELECT id FROM photos WHERE id = ? AND user_id = ? AND status = 'approved'", [(int)$a['id'], $uid]);
+    if ($target) {
+        DB::q('UPDATE photos SET is_primary = 0 WHERE user_id = ?', [$uid]);
+        DB::q('UPDATE photos SET is_primary = 1 WHERE id = ? AND user_id = ?', [(int)$target['id'], $uid]);
+    } else {
+        flash('error', 'Only active photos can be set as primary.');
+    }
     redirect('/profile/photos');
 });
 
@@ -2108,9 +2130,9 @@ $r->post('/profile/photos/{id}/delete', function ($a) {
     if ($row) {
         delete_photo_files((string)$row['path']);
         DB::q('DELETE FROM photos WHERE id = ?', [$row['id']]);
-        // If we just removed the primary, promote the oldest remaining photo.
+        // If we just removed the primary, promote the oldest remaining approved photo.
         if ((int)$row['is_primary'] === 1) {
-            $next = DB::val('SELECT id FROM photos WHERE user_id = ? ORDER BY id LIMIT 1', [$uid]);
+            $next = DB::val("SELECT id FROM photos WHERE user_id = ? AND status = 'approved' ORDER BY id LIMIT 1", [$uid]);
             if ($next) DB::q('UPDATE photos SET is_primary = 1 WHERE id = ?', [$next]);
         }
         recompute_profile_complete($uid);
@@ -2258,7 +2280,7 @@ $r->get('/member/{id}', function ($a) {
 
     $isComplete = (int)($u['profile_complete'] ?? 0) === 1;
     $sp = DB::one('SELECT * FROM spiritual_details WHERE user_id = ?', [$targetId]);
-    $allPhotos = DB::all('SELECT * FROM photos WHERE user_id = ? ORDER BY is_primary DESC, id', [$targetId]);
+    $allPhotos = DB::all("SELECT * FROM photos WHERE user_id = ? AND status = 'approved' ORDER BY is_primary DESC, id", [$targetId]);
     $visiblePhotos = [];
     $lockedPhotoCount = 0;
     foreach ($allPhotos as $ph) {
