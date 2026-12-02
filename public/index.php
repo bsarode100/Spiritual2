@@ -14,7 +14,11 @@ require __DIR__ . '/../app/Cache.php';
 @ini_set('session.cookie_httponly', '1');
 @ini_set('session.cookie_samesite', 'Lax');
 Cache::configureSessionHandler($CFG);
-session_start();
+if (!@session_start()) {
+    @ini_set('session.save_handler', 'files');
+    @ini_set('session.save_path', sys_get_temp_dir());
+    @session_start();
+}
 
 date_default_timezone_set($CFG['app']['timezone']);
 if ($CFG['app']['debug']) {
