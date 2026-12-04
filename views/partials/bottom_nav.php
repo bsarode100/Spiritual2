@@ -11,6 +11,16 @@ if (preg_match('#^/(member|messages)/\d+#', $currentUri)) {
 ?>
 <nav class="mobile-bottom-nav" aria-label="Mobile Navigation">
     <?php if ($isAuth): ?>
+        <a href="<?= Auth::isAdmin() ? '/admin' : '/dashboard' ?>" class="bottom-nav-item <?= str_starts_with($currentUri, '/dashboard') || str_starts_with($currentUri, '/interests') || str_starts_with($currentUri, '/shortlist') || str_starts_with($currentUri, '/visitors') || str_starts_with($currentUri, '/shortlisted-by') || str_starts_with($currentUri, '/admin') ? 'active' : '' ?>">
+            <div class="bottom-nav-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+                    <polyline points="9 22 9 12 15 12 15 22"/>
+                </svg>
+            </div>
+            <span><?= Auth::isAdmin() ? 'Admin' : 'Home' ?></span>
+        </a>
+
         <a href="/browse" class="bottom-nav-item <?= str_starts_with($currentUri, '/browse') || str_starts_with($currentUri, '/member') ? 'active' : '' ?>">
             <div class="bottom-nav-icon">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -23,25 +33,6 @@ if (preg_match('#^/(member|messages)/\d+#', $currentUri)) {
             <span>Matches</span>
         </a>
 
-        <a href="/interests" class="bottom-nav-item <?= str_starts_with($currentUri, '/interests') || str_starts_with($currentUri, '/shortlist') || str_starts_with($currentUri, '/visitors') || str_starts_with($currentUri, '/shortlisted-by') ? 'active' : '' ?>">
-            <div class="bottom-nav-icon">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
-                </svg>
-            </div>
-            <span>Interests</span>
-        </a>
-
-        <a href="<?= Auth::isAdmin() ? '/admin' : '/dashboard' ?>" class="bottom-nav-item <?= str_starts_with($currentUri, '/dashboard') || str_starts_with($currentUri, '/profile') || str_starts_with($currentUri, '/admin') ? 'active' : '' ?>">
-            <div class="bottom-nav-icon">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
-                    <polyline points="9 22 9 12 15 12 15 22"/>
-                </svg>
-            </div>
-            <span><?= Auth::isAdmin() ? 'Admin' : 'Home' ?></span>
-        </a>
-
         <a href="/messages" class="bottom-nav-item <?= str_starts_with($currentUri, '/messages') ? 'active' : '' ?>">
             <div class="bottom-nav-icon">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -52,6 +43,16 @@ if (preg_match('#^/(member|messages)/\d+#', $currentUri)) {
                 <?php endif; ?>
             </div>
             <span>Messages</span>
+        </a>
+
+        <a href="/profile/edit" class="bottom-nav-item <?= str_starts_with($currentUri, '/profile') || str_starts_with($currentUri, '/settings') || str_starts_with($currentUri, '/verification') ? 'active' : '' ?>">
+            <div class="bottom-nav-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+                    <circle cx="12" cy="7" r="4"/>
+                </svg>
+            </div>
+            <span>Profile</span>
         </a>
 
         <a href="/packages" class="bottom-nav-item bottom-nav-upgrade <?= str_starts_with($currentUri, '/packages') || str_starts_with($currentUri, '/billing') || str_starts_with($currentUri, '/addons') ? 'active' : '' ?>">
