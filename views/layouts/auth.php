@@ -5,8 +5,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#FAF7F2">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="<?= e(setting('site_name', 'SpiritualShaadi')) ?>">
+<link rel="manifest" href="/manifest.webmanifest">
 <title><?= e(setting('site_name', 'SpiritualShaadi')) ?> — Welcome</title>
 <meta name="description" content="<?= e(setting('site_tagline', 'Find a Perfect Spiritual Life Partner')) ?>">
 
@@ -28,7 +31,7 @@
 <link rel="stylesheet" href="<?= asset('css/app.css') ?>">
 </head>
 <?php
-$_isNativeApp = str_contains($_SERVER['HTTP_USER_AGENT'] ?? '', 'SpiritualShaadiApp');
+$_isNativeApp = is_native_app();
 ?>
 <body class="<?= $_isNativeApp ? 'is-native-app' : '' ?>">
 <?php include __DIR__ . '/../partials/app_banner.php'; ?>

@@ -5,8 +5,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#FAF7F2">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="<?= e(setting('site_name', 'SpiritualShaadi')) ?>">
+<link rel="manifest" href="/manifest.webmanifest">
 <title><?= e(setting('site_name', 'SpiritualShaadi')) ?><?= isset($title) ? ' — ' . e($title) : '' ?></title>
 <meta name="description" content="<?= e(setting('site_tagline', 'Find a Perfect Spiritual Life Partner')) ?>">
 
@@ -53,6 +56,17 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500;1,600&family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,500;1,600&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=Tangerine:wght@400;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="<?= asset('css/app.css') ?>">
+<?php
+$_currentPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+if ($_currentPath === '/' && Auth::check()):
+    $_mobileHomeTarget = Auth::isAdmin() ? '/admin' : '/browse';
+?>
+<script>
+if (window.matchMedia && (window.matchMedia('(max-width: 768px)').matches || window.matchMedia('(display-mode: standalone)').matches)) {
+    window.location.replace('<?= $_mobileHomeTarget ?>');
+}
+</script>
+<?php endif; ?>
 </head>
 <?php
 $_isChatPage = preg_match('#^/messages/\d+#', parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH));
@@ -78,26 +92,9 @@ if ($_isNativeApp) $_bodyClasses[] = 'is-native-app';
 
 <?php include __DIR__ . '/../partials/bottom_nav.php'; ?>
 
-<?php
-$_footerUri = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
-$_publicFooterPages = [
-    '/', '', '/contact', '/about', '/payment-details', '/packages',
-    '/addons', '/verification', '/happy-stories', '/blog', '/login',
-    '/register', '/forgot-password', '/privacy', '/terms', '/refund-policy',
-    '/cookie-policy', '/child-safety', '/safety-standards'
-];
-$_showFooterOnMobile = in_array($_footerUri, $_publicFooterPages, true)
-    || str_starts_with($_footerUri, '/page/')
-    || str_starts_with($_footerUri, '/blog/')
-    || str_starts_with($_footerUri, '/happy-stories/');
-
-if ($_showFooterOnMobile): ?>
+<div class="footer-hide-mobile">
     <?php include __DIR__ . '/../partials/footer.php'; ?>
-<?php else: ?>
-    <div class="footer-hide-mobile">
-        <?php include __DIR__ . '/../partials/footer.php'; ?>
-    </div>
-<?php endif; ?>
+</div>
 <script src="<?= asset('js/app.js') ?>"></script>
 </body>
 </html>

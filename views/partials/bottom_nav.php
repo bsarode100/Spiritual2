@@ -1,49 +1,45 @@
 <?php
-// Mobile-only bottom navigation bar (strictly hidden on desktop / laptop screens via CSS)
-// Shaadi.com / Jeevansathi-inspired 5-tab layout: Home · Matches · Dashboard · Messages · Upgrade
-$currentUri = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
+// Mobile-only bottom navigation bar (app shell on phone screens & standalone PWA)
+$currentUri = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
 $isAuth = Auth::check();
 $unreadCount = $isAuth ? unread_messages_count(Auth::id()) : 0;
 
-// On single profile detail view or active chat conversation, dedicated action/input bar takes over the bottom bar
+// On single profile detail view or active chat conversation, dedicated action/input bar takes over
 if (preg_match('#^/(member|messages)/\d+#', $currentUri)) {
     return;
 }
 ?>
 <nav class="mobile-bottom-nav" aria-label="Mobile Navigation">
-    <a href="/" class="bottom-nav-item <?= $currentUri === '/' ? 'active' : '' ?>">
-        <div class="bottom-nav-icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
-                <polyline points="9 22 9 12 15 12 15 22"/>
-            </svg>
-        </div>
-        <span>Home</span>
-    </a>
-
-    <a href="/browse" class="bottom-nav-item <?= str_starts_with($currentUri, '/browse') ? 'active' : '' ?>">
-        <div class="bottom-nav-icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
-                <circle cx="9" cy="7" r="4"/>
-                <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
-                <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
-            </svg>
-        </div>
-        <span>Matches</span>
-    </a>
-
     <?php if ($isAuth): ?>
-        <a href="<?= Auth::isAdmin() ? '/admin' : '/dashboard' ?>" class="bottom-nav-item <?= str_starts_with($currentUri, '/dashboard') || str_starts_with($currentUri, '/interests') || str_starts_with($currentUri, '/shortlist') || str_starts_with($currentUri, '/visitors') || str_starts_with($currentUri, '/shortlisted-by') || str_starts_with($currentUri, '/admin') ? 'active' : '' ?>">
+        <a href="/browse" class="bottom-nav-item <?= str_starts_with($currentUri, '/browse') || str_starts_with($currentUri, '/member') ? 'active' : '' ?>">
             <div class="bottom-nav-icon">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <rect x="3" y="3" width="7" height="9"/>
-                    <rect x="14" y="3" width="7" height="5"/>
-                    <rect x="14" y="12" width="7" height="9"/>
-                    <rect x="3" y="16" width="7" height="5"/>
+                    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+                    <circle cx="9" cy="7" r="4"/>
+                    <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
+                    <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
                 </svg>
             </div>
-            <span><?= Auth::isAdmin() ? 'Admin' : 'Dashboard' ?></span>
+            <span>Matches</span>
+        </a>
+
+        <a href="/interests" class="bottom-nav-item <?= str_starts_with($currentUri, '/interests') || str_starts_with($currentUri, '/shortlist') || str_starts_with($currentUri, '/visitors') || str_starts_with($currentUri, '/shortlisted-by') ? 'active' : '' ?>">
+            <div class="bottom-nav-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
+                </svg>
+            </div>
+            <span>Interests</span>
+        </a>
+
+        <a href="<?= Auth::isAdmin() ? '/admin' : '/dashboard' ?>" class="bottom-nav-item <?= str_starts_with($currentUri, '/dashboard') || str_starts_with($currentUri, '/profile') || str_starts_with($currentUri, '/admin') ? 'active' : '' ?>">
+            <div class="bottom-nav-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+                    <polyline points="9 22 9 12 15 12 15 22"/>
+                </svg>
+            </div>
+            <span><?= Auth::isAdmin() ? 'Admin' : 'Home' ?></span>
         </a>
 
         <a href="/messages" class="bottom-nav-item <?= str_starts_with($currentUri, '/messages') ? 'active' : '' ?>">
@@ -67,6 +63,28 @@ if (preg_match('#^/(member|messages)/\d+#', $currentUri)) {
             <span>Upgrade</span>
         </a>
     <?php else: ?>
+        <a href="/" class="bottom-nav-item <?= $currentUri === '/' ? 'active' : '' ?>">
+            <div class="bottom-nav-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+                    <polyline points="9 22 9 12 15 12 15 22"/>
+                </svg>
+            </div>
+            <span>Home</span>
+        </a>
+
+        <a href="/browse" class="bottom-nav-item <?= str_starts_with($currentUri, '/browse') || str_starts_with($currentUri, '/member') ? 'active' : '' ?>">
+            <div class="bottom-nav-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+                    <circle cx="9" cy="7" r="4"/>
+                    <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
+                    <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+                </svg>
+            </div>
+            <span>Matches</span>
+        </a>
+
         <a href="/login" class="bottom-nav-item <?= $currentUri === '/login' ? 'active' : '' ?>">
             <div class="bottom-nav-icon">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">

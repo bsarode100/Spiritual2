@@ -1,5 +1,85 @@
 <?php /** @var array $featured, $stories, $packages, $posts */ ?>
 
+<!-- MOBILE APP-ONLY WELCOME VIEW (hidden on desktop, compact app entry on phones) -->
+<section class="mobile-app-welcome" aria-label="SpiritualShaadi Mobile App Home">
+    <div class="container">
+        <div class="mobile-welcome-hero">
+            <span class="mobile-welcome-badge">🪷 Verified Spiritual Sangha</span>
+            <h1>Find your partner on the <span class="gold-accent">spiritual path</span></h1>
+            <p class="mobile-welcome-sub">Sincere seekers aligned in dharma, sadhana, and family values.</p>
+
+            <div class="mobile-welcome-actions">
+                <a href="/register" class="btn btn-primary btn-block">Join Free — Begin Journey</a>
+                <div class="mobile-welcome-row-2">
+                    <a href="/login" class="btn btn-ghost">Sign In</a>
+                    <a href="/browse" class="btn btn-ghost">Browse Seekers</a>
+                </div>
+            </div>
+
+            <div class="mobile-welcome-trust">
+                <span>✓ ID Verified</span>
+                <span>🔒 Photo Privacy</span>
+                <span>🌿 18+ Paths</span>
+            </div>
+        </div>
+
+        <div class="mobile-welcome-block">
+            <div class="mobile-welcome-block-head">
+                <h2>Explore by Path</h2>
+                <a href="/browse">See all →</a>
+            </div>
+            <div class="mobile-welcome-chips">
+                <a href="/browse" class="mobile-w-chip is-accent">✨ All Seekers</a>
+                <?php foreach (['Advaita Vedanta', 'Bhakti Yoga', 'Kriya Yoga', 'Vipassana', 'Gaudiya Vaishnavism', 'Kashmir Shaivism', 'Kundalini Yoga'] as $mp): ?>
+                    <a href="/browse?path=<?= urlencode($mp) ?>" class="mobile-w-chip">🪷 <?= e($mp) ?></a>
+                <?php endforeach; ?>
+            </div>
+        </div>
+
+        <?php if ($featured): ?>
+        <div class="mobile-welcome-block">
+            <div class="mobile-welcome-block-head">
+                <h2>Recent Seekers</h2>
+                <a href="/browse">View all →</a>
+            </div>
+            <div class="mobile-peek-scroll">
+                <?php
+                $mViewerId = Auth::check() ? Auth::id() : null;
+                foreach (array_slice($featured, 0, 4) as $fm):
+                    $fAge  = age_from_dob($fm['dob']);
+                    $fName = display_member_name($fm, $mViewerId, (int)$fm['id']);
+                    $fAv   = member_avatar_info($fm, $mViewerId, (int)$fm['id'], true);
+                ?>
+                    <a href="/member/<?= (int)$fm['id'] ?>" class="mobile-peek-card">
+                        <div class="mobile-peek-photo">
+                            <?php if (!empty($fAv['locked'])): ?>
+                                <div class="mobile-peek-locked">🔒 Protected</div>
+                            <?php else: ?>
+                                <img src="<?= e($fAv['url']) ?>" alt="<?= e($fName) ?>" loading="eager" decoding="async">
+                            <?php endif; ?>
+                            <div class="mobile-peek-grad"></div>
+                            <div class="mobile-peek-info">
+                                <strong><?= e($fName) ?><?= $fAge ? ', ' . (int)$fAge : '' ?></strong>
+                                <span><?= e(trim(($fm['city'] ?? '') . ($fm['spiritual_path'] ? ' · ' . $fm['spiritual_path'] : ''), ' ·')) ?: 'Seeker' ?></span>
+                            </div>
+                        </div>
+                    </a>
+                <?php endforeach; ?>
+            </div>
+        </div>
+        <?php endif; ?>
+
+        <div class="mobile-welcome-legal">
+            <a href="/about">About</a> ·
+            <a href="/packages">Plans</a> ·
+            <a href="/privacy">Privacy</a> ·
+            <a href="/terms">Terms</a> ·
+            <a href="/contact">Contact</a>
+        </div>
+    </div>
+</section>
+
+<div class="desktop-landing-shell">
 <!-- HERO -->
 <section class="hero">
     <div class="container">
@@ -612,3 +692,4 @@
         <a href="/register" class="btn btn-primary btn-lg">Begin Your Journey · Free</a>
     </div>
 </section>
+</div>

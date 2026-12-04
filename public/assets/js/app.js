@@ -777,4 +777,11 @@
         initLegalTOC();
         initQuickSubjectPills();
     }
+
+    // Register lightweight PWA service worker for standalone Add-to-Home-Screen launch
+    if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+            navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+        });
+    }
 })();

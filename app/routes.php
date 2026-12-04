@@ -100,6 +100,9 @@ $r->get('/media/photo/{id}', function ($a) {
 
 // ------------------- HOME -------------------
 $r->get('/', function () {
+    if (Auth::check() && is_native_app()) {
+        redirect(Auth::isAdmin() ? '/admin' : '/browse');
+    }
     $priorityJoin = profile_priority_join_sql();
     $prioritySelect = profile_priority_select_sql();
     $homeViewerId = Auth::check() ? Auth::id() : null;
