@@ -42,7 +42,7 @@ $decided = in_array($req['status'], ['approved', 'rejected'], true);
 
 <?php if ($req['status'] === 'pending_review' && $hasDocs): ?>
     <!-- Side-by-side comparison: submitted documents vs the member's profile photos -->
-    <div class="info-grid mb-3" style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; align-items: start;">
+    <div class="info-grid mb-3" style="gap: 1rem; align-items: start;">
         <div class="admin-card" style="margin: 0;">
             <h3>Submitted documents</h3>
             <p style="margin: 0 0 .5rem;"><strong>Govt ID:</strong> <?= e(str_replace('_', ' ', ucwords($req['id_doc_type'] ?? 'Not specified', '_'))) ?></p>
@@ -93,7 +93,7 @@ $decided = in_array($req['status'], ['approved', 'rejected'], true);
         </div>
     </div>
 
-    <div class="info-grid mb-3" style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; align-items: start;">
+    <div class="info-grid mb-3" style="gap: 1rem; align-items: start;">
         <div class="admin-card" style="margin: 0;">
             <h3 style="color: #1F4D1F;">Approve</h3>
             <p style="color: var(--c-muted); font-size: .9rem;">Grants the badge, emails the member, and permanently deletes the submitted documents.</p>

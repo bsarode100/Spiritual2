@@ -3,7 +3,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Admin — <?= e(setting('site_name','SpiritualShaadi')) ?></title>
 <link rel="icon" type="image/png" href="<?= asset('images/logo.png') ?>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -11,15 +11,21 @@
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="<?= asset('css/app.css') ?>">
 </head>
-<body>
+<body class="<?= is_native_app() ? 'admin-body is-native-app' : 'admin-body' ?>">
 <div class="admin-shell">
     <aside class="admin-side">
-        <a href="/admin" class="brand">
-            <div class="brand-icon"><span style="font-family: serif;">ॐ</span></div>
-            <span>Admin</span>
-        </a>
+        <div class="admin-side-top">
+            <a href="/admin" class="brand">
+                <div class="brand-icon"><span style="font-family: serif;">ॐ</span></div>
+                <span>Admin</span>
+            </a>
+            <button type="button" class="admin-menu-toggle" id="adminMenuToggle" aria-expanded="false" aria-controls="adminNav">
+                <span aria-hidden="true">☰</span>
+                <span>Menu</span>
+            </button>
+        </div>
         <?php $cur = $_SERVER['REQUEST_URI'] ?? ''; ?>
-        <ul class="admin-nav">
+        <ul class="admin-nav" id="adminNav">
             <li><a href="/admin/subscribers" class="<?= str_contains($cur,'/admin/subscribers') ? 'is-active' : '' ?>">Subscribers</a></li>
             <li><a href="/admin/revenue" class="<?= str_contains($cur,'/admin/revenue') ? 'is-active' : '' ?>">💰 Revenue</a></li>
             <li><a href="/admin/verification" class="<?= str_contains($cur,'/admin/verification') ? 'is-active' : '' ?>">Verification</a></li>
@@ -51,9 +57,9 @@
             <div class="flash flash-success">
                 <?= e($msgText) ?>
                 <?php if ($msgUrl): ?>
-                    <div style="margin-top: .75rem; display:flex; gap:.5rem; align-items:center;">
+                    <div style="margin-top: .75rem; display:flex; gap:.5rem; align-items:center; flex-wrap: wrap;">
                         <input type="text" value="<?= e($msgUrl) ?>" readonly onclick="this.select()"
-                               style="flex:1; padding:.5rem; border:1px solid var(--c-cream-2); border-radius:6px; font-family:monospace; font-size:.85rem;">
+                               style="flex:1; min-width: 180px; padding:.5rem; border:1px solid var(--c-cream-2); border-radius:6px; font-family:monospace; font-size:.85rem;">
                         <button type="button" class="btn btn-ghost btn-sm"
                                 onclick="navigator.clipboard.writeText('<?= e($msgUrl) ?>').then(()=>{this.textContent='Copied ✓'})">Copy</button>
                     </div>
@@ -65,5 +71,31 @@
     </main>
 </div>
 <script src="<?= asset('js/app.js') ?>"></script>
+<script>
+(function () {
+    const btn = document.getElementById('adminMenuToggle');
+    const nav = document.getElementById('adminNav');
+    if (!btn || !nav) return;
+    const setOpen = (open) => {
+        nav.classList.toggle('is-open', open);
+        btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    };
+    btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setOpen(!nav.classList.contains('is-open'));
+    });
+    nav.addEventListener('click', (e) => {
+        if (e.target.closest('a')) setOpen(false);
+    });
+    document.addEventListener('click', (e) => {
+        if (nav.classList.contains('is-open') && !nav.contains(e.target) && !btn.contains(e.target)) {
+            setOpen(false);
+        }
+    });
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && nav.classList.contains('is-open')) setOpen(false);
+    });
+})();
+</script>
 </body>
 </html>
