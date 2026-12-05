@@ -19,10 +19,12 @@ $needed = max(0, PROFILE_PHOTO_MIN - $count);
 $bioMissing = array_diff_key($missing, ['photos' => true]);
 ?>
 <section class="section-tight"><div class="container">
-    <div class="flex-between mb-4">
+    <div class="flex-between mb-3">
         <div><span class="eyebrow">Your gallery</span><h1 style="margin:0;">Photos</h1></div>
-        <a href="/dashboard" class="btn btn-ghost btn-sm">← Dashboard</a>
+        <a href="/dashboard" class="btn btn-ghost btn-sm app-desktop-only">← Dashboard</a>
     </div>
+
+    <?php include __DIR__ . '/../partials/profile_tabs.php'; ?>
 
     <?php if ($rejectedPhotos): ?>
         <?php $latestRejectedReason = trim((string)($rejectedPhotos[0]['rejection_reason'] ?? '')); ?>

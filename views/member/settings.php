@@ -14,10 +14,12 @@ $incognitoMode = !empty($profile['incognito_mode']);
 $canIncognito = plan_can($plan, 'incognito');
 ?>
 <section class="section-tight"><div class="container-sm">
-    <div class="flex-between mb-4">
+    <div class="flex-between mb-3">
         <h1 style="margin: 0;">Settings &amp; Privacy</h1>
-        <a href="/dashboard" class="btn btn-ghost btn-sm">← Dashboard</a>
+        <a href="/dashboard" class="btn btn-ghost btn-sm app-desktop-only">← Dashboard</a>
     </div>
+
+    <?php include __DIR__ . '/../partials/profile_tabs.php'; ?>
 
     <form method="post" action="/settings" class="admin-card mb-4">
         <?= csrf_field() ?>

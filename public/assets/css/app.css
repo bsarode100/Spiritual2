@@ -7183,7 +7183,9 @@ h2 em[style*="var(--c-saffron)"],
    Mobile App Chrome & Standalone PWA Shell
    ===================================================================== */
 @media (max-width: 768px) {
-    .ss-app-banner {
+    .ss-app-banner,
+    .app-desktop-only,
+    .mobile-nav-item.app-desktop-only {
         display: none !important;
     }
 }

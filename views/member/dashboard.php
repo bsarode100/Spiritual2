@@ -42,7 +42,7 @@ $shortlistsText = $membership['shortlists_left'] === null ? 'Unlimited' : (strin
                     <span class="eyebrow">Namaste,</span>
                     <h1 style="margin: 0;"><?= e(explode(' ', $me['name'])[0]) ?></h1>
                 </div>
-                <a href="/profile/edit" class="btn btn-ghost btn-sm">Edit Profile</a>
+                <a href="/profile/edit" class="btn btn-ghost btn-sm app-desktop-only">Edit Profile</a>
             </div>
 
             <?php if (!empty($rejectedPhoto)): ?>
@@ -203,8 +203,8 @@ $shortlistsText = $membership['shortlists_left'] === null ? 'Unlimited' : (strin
             </div>
             <?php endif; ?>
 
-            <!-- Discover Matches CTA Card (Replaces redundant card grid) -->
-            <div class="admin-card text-center mb-4" style="padding: 2.2rem 1.5rem; background: linear-gradient(135deg, rgba(246, 193, 119, 0.15), rgba(212, 91, 122, 0.08)); border: 1.5px dashed rgba(212, 91, 122, 0.28); border-radius: var(--r-lg);">
+            <!-- Discover Matches CTA Card (Desktop only - mobile uses Matches bottom tab) -->
+            <div class="admin-card text-center mb-4 app-desktop-only" style="padding: 2.2rem 1.5rem; background: linear-gradient(135deg, rgba(246, 193, 119, 0.15), rgba(212, 91, 122, 0.08)); border: 1.5px dashed rgba(212, 91, 122, 0.28); border-radius: var(--r-lg);">
                 <div style="font-size: 2.2rem; margin-bottom: 0.5rem;">🪷</div>
                 <h3 style="font-family: var(--f-display); font-size: 1.4rem; color: var(--c-maroon); margin-bottom: 0.35rem;">Find Souls On Your Spiritual Path</h3>
                 <p style="color: var(--c-muted); max-width: 480px; margin: 0 auto 1.25rem; font-size: 0.92rem;">Explore seekers filtered by spiritual tradition, dietary vows, guru lineage, and sacred lifestyle.</p>

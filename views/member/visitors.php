@@ -3,7 +3,7 @@
 <div class="container">
     <div class="flex-between mb-4" style="flex-wrap: wrap; gap: .5rem;">
         <div><span class="eyebrow">Profile activity</span><h1 style="margin:0;">Profile Visitors</h1></div>
-        <div class="flex gap-1" style="flex-wrap: wrap;">
+        <div class="flex gap-1 app-desktop-only" style="flex-wrap: wrap;">
             <a href="/dashboard" class="btn btn-ghost btn-sm">Dashboard</a>
             <a href="/packages" class="btn btn-gold btn-sm">Upgrade</a>
         </div>

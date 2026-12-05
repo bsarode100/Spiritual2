@@ -23,7 +23,7 @@ $currentPlanSlug = $me['plan']['slug'] ?? null;
         <h1>Choose your <em style="color: var(--c-saffron); font-family: var(--f-display);">path</em></h1>
         <p class="pkg-hero-lead">Five plans. Real value. Cancel anytime. Profile verification is 100% free for all members to build authentic trust.</p>
         <?php if ($loggedIn && $me): ?>
-            <div class="pkg-hero-meta">
+            <div class="pkg-hero-meta desktop-membership-section">
                 You are on <strong><?= e($me['plan']['name']) ?></strong>
                 <?php if ($me['days_left'] !== null): ?>· <?= (int)$me['days_left'] ?> days remaining<?php endif; ?>
             </div>
@@ -38,7 +38,23 @@ $currentPlanSlug = $me['plan']['slug'] ?? null;
 ?>
 <section class="section-tight" style="padding-bottom: 0;">
     <div class="container">
-        <div class="membership-card mb-4">
+        <div class="mobile-membership-pill mb-3">
+            <div class="m-pill-info">
+                <span class="m-pill-badge">💎 <?= e($me['plan']['name']) ?></span>
+                <span class="m-pill-expiry"><?= $me['days_left'] === null ? 'Lifetime' : (int)$me['days_left'] . ' days remaining' ?></span>
+            </div>
+            <div style="display: flex; gap: 0.45rem; align-items: center; flex-wrap: wrap;">
+                <?php if ((int)$me['boosts_left'] > 0): ?>
+                    <form method="post" action="/boost" style="margin:0; display:inline;">
+                        <?= csrf_field() ?>
+                        <button class="btn btn-primary btn-sm">Use Boost</button>
+                    </form>
+                <?php endif; ?>
+                <a href="/billing" class="m-pill-link">Billing →</a>
+            </div>
+        </div>
+
+        <div class="membership-card mb-4 desktop-membership-section">
             <div class="membership-main">
                 <span class="eyebrow">Current Membership</span>
                 <h2><?= e($me['plan']['name']) ?></h2>

@@ -12,6 +12,9 @@ $statusLabels = [
 ?>
 <section class="section-tight" style="padding: 5rem 0 3rem;">
 <div class="container">
+    <?php if ($loggedIn): ?>
+        <?php include __DIR__ . '/../partials/profile_tabs.php'; ?>
+    <?php endif; ?>
     <div class="section-head">
         <span class="eyebrow">Trust service</span>
         <h1>Get the Verified badge</h1>

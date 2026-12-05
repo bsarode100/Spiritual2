@@ -3,7 +3,7 @@
 <div class="container">
     <div class="flex-between mb-4" style="flex-wrap: wrap; gap: .5rem;">
         <div><span class="eyebrow">Premium insight</span><h1 style="margin:0;">Who Shortlisted You</h1></div>
-        <div class="flex gap-1" style="flex-wrap: wrap;">
+        <div class="flex gap-1 app-desktop-only" style="flex-wrap: wrap;">
             <a href="/dashboard" class="btn btn-ghost btn-sm">Dashboard</a>
             <a href="/browse" class="btn btn-ghost btn-sm">Browse</a>
         </div>
