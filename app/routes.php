@@ -62,6 +62,13 @@ $r->get('/media/photo/{id}', function ($a) {
         http_response_code(403);
         exit;
     }
+    if (!$isAdmin && ($viewerId === null || $viewerId !== (int)$photo['user_id'])) {
+        $mediaViewerPlan = $viewerId ? current_plan($viewerId) : free_plan();
+        if (!photo_allowed_for_plan($photo, $viewerId, $mediaViewerPlan)) {
+            http_response_code(403);
+            exit;
+        }
+    }
 
     $rel = ltrim((string)$photo['path'], '/');
     if (str_starts_with($rel, 'uploads/')) {
@@ -2175,6 +2182,21 @@ $r->get('/browse', function () {
     }
 
     $me  = DB::one('SELECT * FROM profiles WHERE user_id = ?', [Auth::id()]);
+    $viewerIncomplete = !Auth::isAdmin() && (!$me || !(int)($me['profile_complete'] ?? 0));
+    $page = max(1, (int)($_GET['page'] ?? 1));
+    if ($page > 1 && $viewerIncomplete) {
+        $missingFields = profile_missing_fields(Auth::id());
+        $labels = array_slice(array_values($missingFields), 0, 4);
+        $extraCount = max(0, count($missingFields) - count($labels));
+        $msg = 'Please complete your profile to see Page ' . $page . ' onwards';
+        if ($labels) {
+            $msg .= ' (missing: ' . implode(', ', $labels) . ($extraCount > 0 ? ' +' . $extraCount . ' more' : '') . ')';
+        }
+        $msg .= '.';
+        flash('error', $msg);
+        redirect(isset($missingFields['photos']) && count($missingFields) === 1 ? '/profile/photos' : '/profile/edit');
+    }
+
     $opp = opposite_gender($me['gender'] ?? null);
     $blocked = blocked_user_ids(Auth::id());
     $blockFilter = $blocked ? 'u.id NOT IN (' . implode(',', array_map('intval', $blocked)) . ')' : null;
@@ -2224,7 +2246,6 @@ $r->get('/browse', function () {
         }
     }
 
-    $page = max(1, (int)($_GET['page'] ?? 1));
     $per  = 9;
     $total = (int) DB::val("SELECT COUNT(*) FROM users u JOIN profiles p ON p.user_id = u.id
                             LEFT JOIN spiritual_details s ON s.user_id = u.id
@@ -2247,12 +2268,16 @@ $r->get('/browse', function () {
                       LIMIT {$pg['limit']} OFFSET {$pg['offset']}", $params);
     preload_member_card_data($rows, Auth::id());
 
+    $missingCount = $viewerIncomplete ? count(profile_missing_fields(Auth::id())) : 0;
+
     view('browse/index', [
         'rows' => $rows,
         'page' => $pg,
         'total' => $total,
         'viewerPlan' => $viewerPlan,
         'advancedAllowed' => $advancedAllowed,
+        'viewerIncomplete' => $viewerIncomplete,
+        'missingCount' => $missingCount,
     ]);
 });
 
@@ -2268,14 +2293,8 @@ $r->get('/member/{id}', function ($a) {
         flash('error', 'This profile is not available.');
         redirect('/browse');
     }
-    // Viewer must finish their own bio before opening someone else's — otherwise the
-    // other seeker has nothing to read back if they get curious. Browse can be
-    // explored freely; the gate only kicks in when someone tries to *engage*.
     $viewer = active_member_profile($meId);
-    if (!Auth::isAdmin() && (!$viewer || !(int)($viewer['profile_complete'] ?? 0))) {
-        flash('error', 'Please complete your profile first so other seekers can learn about you too.');
-        redirect('/profile/edit');
-    }
+    $viewerIncomplete = !Auth::isAdmin() && (!$viewer || !(int)($viewer['profile_complete'] ?? 0));
     // p.* first, then u.* — so duplicate keys (id, created_at, updated_at) resolve to the users row.
     // We intentionally do NOT filter on profile_complete here: when someone receives an
     // interest from a member who is still finishing their bio, the receiver should still
@@ -2291,23 +2310,35 @@ $r->get('/member/{id}', function ($a) {
         redirect('/browse');
     }
 
+    $viewerPlan = current_plan($meId);
+    $canViewAllPhotos = Auth::isAdmin() || plan_can($viewerPlan, 'view_all_photos');
+
     $isComplete = (int)($u['profile_complete'] ?? 0) === 1;
     $sp = DB::one('SELECT * FROM spiritual_details WHERE user_id = ?', [$targetId]);
     $allPhotos = DB::all("SELECT * FROM photos WHERE user_id = ? AND status = 'approved' ORDER BY is_primary DESC, id", [$targetId]);
-    $visiblePhotos = [];
+    $eligiblePhotos = [];
     $lockedPhotoCount = 0;
     foreach ($allPhotos as $ph) {
         if (can_view_photo_row($ph, $meId, $u)) {
-            $ph['view_url']  = member_photo_url($ph, $meId, $u, false);
-            $ph['thumb_url'] = member_photo_url($ph, $meId, $u, true);
-            $visiblePhotos[] = $ph;
+            $eligiblePhotos[] = $ph;
         } else {
             $lockedPhotoCount++;
         }
     }
+
+    $visiblePhotos = [];
+    $lockedPlanCount = 0;
+    foreach ($eligiblePhotos as $idx => $ph) {
+        if ($idx > 0 && !$canViewAllPhotos) {
+            $lockedPlanCount++;
+            continue;
+        }
+        $ph['view_url']  = member_photo_url($ph, $meId, $u, false);
+        $ph['thumb_url'] = member_photo_url($ph, $meId, $u, true);
+        $visiblePhotos[] = $ph;
+    }
     $photos = $visiblePhotos;
 
-    $viewerPlan = current_plan($meId);
     $viewerIncognito = !empty($viewer['incognito_mode']) && plan_can($viewerPlan, 'incognito');
     if (!$viewerIncognito && !Auth::isAdmin()) {
         DB::q('UPDATE profiles SET views = views + 1 WHERE user_id = ?', [$targetId]);
@@ -2349,7 +2380,7 @@ $r->get('/member/{id}', function ($a) {
                              ORDER BY u.id DESC LIMIT 1", $nextParams);
 
     view('member/show', compact(
-        'u','sp','photos','lockedPhotoCount','interest','shortlisted','canMessage','isComplete',
+        'u','sp','photos','lockedPhotoCount','lockedPlanCount','viewerIncomplete','interest','shortlisted','canMessage','isComplete',
         'viewerPlan','contactUnlocked','contactPermission','contactsLeft','targetBadge','targetFeatured','targetBoosted',
         'prevId','nextId','displayName'
     ));

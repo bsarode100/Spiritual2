@@ -1,14 +1,25 @@
 <?php
-/** @var array $u, $sp, $photos, $viewerPlan, $contactPermission; @var array|null $interest; @var bool $shortlisted, $canMessage, $isComplete, $contactUnlocked, $targetFeatured, $targetBoosted; @var int|null $contactsLeft; @var int $lockedPhotoCount, $prevId, $nextId; @var string|null $targetBadge; @var string $displayName */
+/** @var array $u, $sp, $photos, $viewerPlan, $contactPermission; @var array|null $interest; @var bool $shortlisted, $canMessage, $isComplete, $contactUnlocked, $targetFeatured, $targetBoosted, $viewerIncomplete; @var int|null $contactsLeft; @var int $lockedPhotoCount, $lockedPlanCount, $prevId, $nextId; @var string|null $targetBadge; @var string $displayName */
 $age = age_from_dob($u['dob']);
 $viewerId = Auth::id();
 $displayName = $displayName ?? display_member_name($u, $viewerId, (int)$u['id']);
 $lockedPhotoCount = $lockedPhotoCount ?? 0;
+$lockedPlanCount = $lockedPlanCount ?? 0;
+$viewerIncomplete = $viewerIncomplete ?? false;
 $contactPermission = $contactPermission ?? can_unlock_member_contact($viewerId, $u, $interest ?? null);
 $canUnlockContact = plan_can($viewerPlan, 'view_contacts') && ($contactsLeft === null || $contactsLeft > 0);
 ?>
 <section class="section-tight member-profile-section" data-prev-url="<?= !empty($prevId) ? '/member/' . (int)$prevId : '' ?>" data-next-url="<?= !empty($nextId) ? '/member/' . (int)$nextId : '' ?>">
 <div class="container">
+    <?php if ($viewerIncomplete): ?>
+        <div class="browse-gate-banner is-compact">
+            <div class="browse-gate-copy">
+                <strong>Complete your profile to connect &amp; explore all pages</strong>
+                <span>You can preview this match now. Finish your required details to send interests and unlock Page 2+.</span>
+            </div>
+            <a href="/profile/edit" class="btn btn-gold btn-sm">Complete Profile →</a>
+        </div>
+    <?php endif; ?>
     <!-- Top Profile Navigation Bar (Jeevansathi Style: Prev | Matches | Next + Mobile Swipe Hint) -->
     <div class="profile-nav-bar flex-between mb-3">
         <?php if (!empty($prevId)): ?>
@@ -56,23 +67,62 @@ $canUnlockContact = plan_can($viewerPlan, 'view_contacts') && ($contactsLeft ===
         </a>
     <?php endif; ?>
 
+    <?php
+    $galleryItems = [];
+    if ($photos) {
+        $primaryIdx = 0;
+        foreach ($photos as $ph) {
+            $phUrl = $ph['view_url'] ?? member_photo_url($ph, $viewerId, $u);
+            $phThumb = $ph['thumb_url'] ?? member_photo_url($ph, $viewerId, $u, true) ?? $phUrl;
+            if (!$phUrl) continue;
+            $galleryItems[] = [
+                'full' => $phUrl,
+                'thumb' => $phThumb ?: $phUrl,
+                'is_primary' => !empty($ph['is_primary']),
+            ];
+        }
+        foreach ($galleryItems as $idx => $gItem) {
+            if ($gItem['is_primary']) {
+                $primaryIdx = $idx;
+                break;
+            }
+        }
+        if ($primaryIdx > 0) {
+            $primaryItem = $galleryItems[$primaryIdx];
+            array_splice($galleryItems, $primaryIdx, 1);
+            array_unshift($galleryItems, $primaryItem);
+        }
+    }
+    $totalUnlockedPhotos = count($galleryItems);
+    $totalAvailablePhotos = $totalUnlockedPhotos + (int)$lockedPlanCount;
+    ?>
     <div class="profile-hero">
         <div class="profile-hero-media">
-            <?php if ($photos):
-                $primary = array_filter($photos, fn($p) => $p['is_primary']);
-                $primary = $primary ? array_values($primary)[0] : $photos[0];
-                $primaryUrl = $primary['view_url'] ?? member_photo_url($primary, $viewerId, $u); ?>
-                <img src="<?= e($primaryUrl) ?>" alt="<?= e($displayName) ?>" id="profileMainPhoto" fetchpriority="high" decoding="async">
-                <?php if (count($photos) > 1): ?>
+            <?php if ($galleryItems):
+                $primary = $galleryItems[0]; ?>
+                <button type="button" class="profile-hero-photo-btn" id="profileHeroPhotoBtn" data-gallery-open="0" aria-label="View full photo gallery">
+                    <img src="<?= e($primary['full']) ?>" alt="<?= e($displayName) ?>" class="profile-main-photo" id="profileMainPhoto" fetchpriority="high" decoding="async">
+                    <span class="profile-photo-count-pill">
+                        <?php if ($totalAvailablePhotos > 1): ?>
+                            1 / <?= (int)$totalAvailablePhotos ?> · View Gallery
+                        <?php else: ?>
+                            View Full Photo
+                        <?php endif; ?>
+                    </span>
+                </button>
+                <?php if ($totalUnlockedPhotos > 1 || $lockedPlanCount > 0): ?>
                     <div class="profile-thumb-strip">
-                        <?php foreach ($photos as $ph):
-                            $phUrl = $ph['view_url'] ?? member_photo_url($ph, $viewerId, $u);
-                            $phThumb = $ph['thumb_url'] ?? member_photo_url($ph, $viewerId, $u, true) ?? $phUrl;
-                            if (!$phUrl) continue; ?>
-                            <button type="button" class="profile-thumb-btn" data-full="<?= e($phUrl) ?>" onclick="var m=document.getElementById('profileMainPhoto');if(m)m.src=this.dataset.full;" aria-label="View photo">
-                                <img src="<?= e($phThumb) ?>" alt="" loading="lazy" decoding="async">
+                        <?php foreach ($galleryItems as $idx => $gItem): ?>
+                            <button type="button" class="profile-thumb-btn<?= $idx === 0 ? ' is-active' : '' ?>" data-gallery-index="<?= (int)$idx ?>" data-full="<?= e($gItem['full']) ?>" aria-label="View photo <?= (int)$idx + 1 ?>">
+                                <img src="<?= e($gItem['thumb']) ?>" alt="" loading="lazy" decoding="async">
                             </button>
                         <?php endforeach; ?>
+                        <?php if ($lockedPlanCount > 0): ?>
+                            <button type="button" class="profile-thumb-locked" data-gallery-open="<?= (int)$totalUnlockedPhotos ?>" aria-label="Unlock <?= (int)$lockedPlanCount ?> more photos">
+                                <span class="lock-mini">🔒</span>
+                                <span>+<?= (int)$lockedPlanCount ?></span>
+                            </button>
+                        <?php endif; ?>
                     </div>
                 <?php endif; ?>
             <?php elseif ($lockedPhotoCount > 0): ?>
@@ -82,10 +132,16 @@ $canUnlockContact = plan_can($viewerPlan, 'view_contacts') && ($contactsLeft ===
                     <span>Visible once interest is accepted</span>
                 </div>
             <?php else: ?>
-                <img src="<?= e(avatar_url(['id' => $u['id'], 'name' => $displayName, 'hide_last_name' => $u['hide_last_name'] ?? 0])) ?>" alt="<?= e($displayName) ?>">
+                <img src="<?= e(avatar_url(['id' => $u['id'], 'name' => $displayName, 'hide_last_name' => $u['hide_last_name'] ?? 0])) ?>" alt="<?= e($displayName) ?>" class="profile-main-photo">
             <?php endif; ?>
-            <?php if ($photos && $lockedPhotoCount > 0): ?>
-                <div class="profile-locked-note">🔒 <?= (int)$lockedPhotoCount ?> more photo<?= $lockedPhotoCount > 1 ? 's' : '' ?> visible to accepted matches</div>
+            <?php if ($galleryItems && $lockedPlanCount > 0): ?>
+                <div class="profile-locked-note is-upgrade">
+                    <span>🔒 <?= (int)$lockedPlanCount ?> more photo<?= $lockedPlanCount > 1 ? 's' : '' ?> available on paid plans</span>
+                    <a href="/membership">Upgrade to view →</a>
+                </div>
+            <?php endif; ?>
+            <?php if ($galleryItems && $lockedPhotoCount > 0): ?>
+                <div class="profile-locked-note">🔒 <?= (int)$lockedPhotoCount ?> private photo<?= $lockedPhotoCount > 1 ? 's' : '' ?> visible to accepted matches</div>
             <?php endif; ?>
         </div>
 
@@ -356,3 +412,48 @@ $canUnlockContact = plan_can($viewerPlan, 'view_contacts') && ($contactsLeft ===
         </form>
     </div>
 </div>
+
+<?php if ($galleryItems):
+    $galleryPayload = [
+        'memberName' => $displayName,
+        'photos' => array_map(fn($g) => ['full' => $g['full'], 'thumb' => $g['thumb']], $galleryItems),
+        'lockedPlanCount' => (int)$lockedPlanCount,
+        'upgradeUrl' => '/membership',
+    ];
+?>
+<div class="profile-gallery-modal" id="profileGalleryModal" role="dialog" aria-modal="true" aria-hidden="true" aria-label="<?= e($displayName) ?> photo gallery">
+    <div class="profile-gallery-header">
+        <span class="profile-gallery-counter" id="profileGalleryCounter">1 / <?= max(1, $totalAvailablePhotos) ?></span>
+        <span class="profile-gallery-name"><?= e($displayName) ?></span>
+        <button type="button" class="profile-gallery-close" data-gallery-close aria-label="Close photo gallery">✕ Close</button>
+    </div>
+    <div class="profile-gallery-stage" id="profileGalleryStage">
+        <button type="button" class="profile-gallery-nav is-prev" id="profileGalleryPrev" aria-label="Previous photo">‹</button>
+        <img src="<?= e($galleryItems[0]['full']) ?>" alt="<?= e($displayName) ?>" class="profile-gallery-img" id="profileGalleryImg">
+        <?php if ($lockedPlanCount > 0): ?>
+            <div class="profile-gallery-locked-card" id="profileGalleryLockedCard" hidden>
+                <div class="lock-icon-lg">🔒</div>
+                <h3>+<?= (int)$lockedPlanCount ?> More Photo<?= $lockedPlanCount > 1 ? 's' : '' ?> Available</h3>
+                <p>Free members can view 1 profile photo. Upgrade to any paid membership (Starter or above) to unlock all uploaded photos.</p>
+                <a href="/membership" class="btn btn-gold">View Plans &amp; Unlock →</a>
+            </div>
+        <?php endif; ?>
+        <button type="button" class="profile-gallery-nav is-next" id="profileGalleryNext" aria-label="Next photo">›</button>
+    </div>
+    <?php if ($totalUnlockedPhotos > 1 || $lockedPlanCount > 0): ?>
+        <div class="profile-gallery-thumbs" id="profileGalleryThumbs">
+            <?php foreach ($galleryItems as $idx => $gItem): ?>
+                <button type="button" class="profile-gallery-thumb<?= $idx === 0 ? ' is-active' : '' ?>" data-modal-slide="<?= (int)$idx ?>" aria-label="Photo <?= (int)$idx + 1 ?>">
+                    <img src="<?= e($gItem['thumb']) ?>" alt="" loading="lazy" decoding="async">
+                </button>
+            <?php endforeach; ?>
+            <?php if ($lockedPlanCount > 0): ?>
+                <button type="button" class="profile-gallery-thumb is-locked" data-modal-slide="<?= (int)$totalUnlockedPhotos ?>" aria-label="Unlock <?= (int)$lockedPlanCount ?> more photos">
+                    <span>🔒 +<?= (int)$lockedPlanCount ?></span>
+                </button>
+            <?php endif; ?>
+        </div>
+    <?php endif; ?>
+    <script type="application/json" id="profileGalleryData"><?= json_encode($galleryPayload, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
+</div>
+<?php endif; ?>

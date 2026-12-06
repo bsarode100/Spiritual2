@@ -767,6 +767,7 @@ function plan_can(array $plan, string $capability): bool {
                                 && ((int)($plan['price'] ?? 0) > 0),
         'view_contacts'      => (int)($plan['contacts_limit'] ?? 0) !== 0
                                 || (int)($plan['price'] ?? 0) > 0,
+        'view_all_photos'    => ((float)($plan['price'] ?? 0) > 0),
         'premium_badge'      => (bool)($plan['premium_badge'] ?? 0),
         'incognito'          => array_key_exists('incognito_browsing', $plan)
                                 ? (bool)$plan['incognito_browsing']
@@ -1657,13 +1658,38 @@ function can_view_photo_row(array $photoRow, ?int $viewerId = null, ?array $owne
     return true;
 }
 
+function photo_allowed_for_plan(array $photoRow, ?int $viewerId = null, ?array $viewerPlan = null, ?array $ownerProfile = null): bool {
+    if (!can_view_photo_row($photoRow, $viewerId, $ownerProfile)) {
+        return false;
+    }
+    $ownerId = (int)($photoRow['user_id'] ?? 0);
+    if (($viewerId !== null && $viewerId === $ownerId) || Auth::isAdmin()) {
+        return true;
+    }
+    $plan = $viewerPlan ?? ($viewerId ? current_plan($viewerId) : free_plan());
+    if (plan_can($plan, 'view_all_photos')) {
+        return true;
+    }
+    if (!empty($photoRow['is_primary'])) {
+        return true;
+    }
+    // Free tier sees at most 1 unlocked photo (primary, or first privacy-visible photo if primary is locked)
+    $rows = DB::all("SELECT id, user_id, path, is_primary, is_private, status FROM photos WHERE user_id = ? AND status = 'approved' ORDER BY is_primary DESC, id ASC", [$ownerId]);
+    foreach ($rows as $row) {
+        if (can_view_photo_row($row, $viewerId, $ownerProfile)) {
+            return (int)$row['id'] === (int)($photoRow['id'] ?? 0);
+        }
+    }
+    return false;
+}
+
 function member_photo_url(array $photoRow, ?int $viewerId = null, ?array $ownerProfile = null, bool $preferThumb = false): ?string {
     if (!can_view_photo_row($photoRow, $viewerId, $ownerProfile)) {
         return null;
     }
     $rel = ltrim((string)($photoRow['path'] ?? ''), '/');
     if ($rel === '') return null;
-    if (str_starts_with($rel, 'private/') || !empty($photoRow['is_private']) || (($photoRow['status'] ?? 'approved') === 'rejected')) {
+    if (str_starts_with($rel, 'private/') || !empty($photoRow['is_private']) || (($photoRow['status'] ?? 'approved') === 'rejected') || empty($photoRow['is_primary'])) {
         $url = '/media/photo/' . (int)$photoRow['id'];
         return $preferThumb ? ($url . '?size=thumb') : $url;
     }

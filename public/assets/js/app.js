@@ -785,8 +785,204 @@
         });
     }
 
+    // Full-screen Profile Photo Gallery Lightbox (delegated + Android back friendly)
+    (function initProfileGalleryModal() {
+        const modal = document.getElementById('profileGalleryModal');
+        const dataEl = document.getElementById('profileGalleryData');
+        if (!modal || !dataEl) return;
+
+        let payload = null;
+        try {
+            payload = JSON.parse(dataEl.textContent || '{}');
+        } catch (err) {
+            payload = {};
+        }
+
+        const photos = Array.isArray(payload.photos) ? payload.photos : [];
+        const lockedPlanCount = Math.max(0, parseInt(payload.lockedPlanCount || 0, 10) || 0);
+        const totalPublic = photos.length + lockedPlanCount;
+        const totalSlides = photos.length + (lockedPlanCount > 0 ? 1 : 0);
+        if (totalSlides <= 0) return;
+
+        const imgEl = document.getElementById('profileGalleryImg');
+        const lockedCard = document.getElementById('profileGalleryLockedCard');
+        const counterEl = document.getElementById('profileGalleryCounter');
+        const prevBtn = document.getElementById('profileGalleryPrev');
+        const nextBtn = document.getElementById('profileGalleryNext');
+        const stageEl = document.getElementById('profileGalleryStage');
+        const thumbsWrap = document.getElementById('profileGalleryThumbs');
+
+        let currentIndex = 0;
+
+        function syncMainHero(idx) {
+            if (idx < 0 || idx >= photos.length) return;
+            const mainImg = document.getElementById('profileMainPhoto');
+            if (mainImg && photos[idx].full) {
+                mainImg.src = photos[idx].full;
+            }
+            const heroBtn = document.getElementById('profileHeroPhotoBtn');
+            if (heroBtn) {
+                heroBtn.dataset.galleryOpen = String(idx);
+            }
+            document.querySelectorAll('.profile-thumb-btn[data-gallery-index]').forEach((btn) => {
+                const bIdx = parseInt(btn.dataset.galleryIndex || '-1', 10);
+                btn.classList.toggle('is-active', bIdx === idx);
+            });
+        }
+
+        function renderSlide(idx) {
+            currentIndex = Math.max(0, Math.min(idx, totalSlides - 1));
+            const isLockedSlide = currentIndex >= photos.length;
+
+            if (isLockedSlide) {
+                if (imgEl) imgEl.hidden = true;
+                if (lockedCard) lockedCard.hidden = false;
+                if (counterEl) {
+                    const startNum = photos.length + 1;
+                    counterEl.textContent = totalPublic > startNum
+                        ? `${startNum}–${totalPublic} / ${totalPublic} · Locked`
+                        : `${startNum} / ${totalPublic} · Locked`;
+                }
+            } else {
+                const item = photos[currentIndex];
+                if (lockedCard) lockedCard.hidden = true;
+                if (imgEl) {
+                    imgEl.hidden = false;
+                    imgEl.src = item.full || item.thumb || '';
+                }
+                if (counterEl) {
+                    counterEl.textContent = totalPublic > 1
+                        ? `${currentIndex + 1} / ${totalPublic}`
+                        : 'Full View';
+                }
+                syncMainHero(currentIndex);
+            }
+
+            if (prevBtn) {
+                prevBtn.hidden = totalSlides <= 1;
+                prevBtn.disabled = currentIndex <= 0;
+            }
+            if (nextBtn) {
+                nextBtn.hidden = totalSlides <= 1;
+                nextBtn.disabled = currentIndex >= totalSlides - 1;
+            }
+
+            if (thumbsWrap) {
+                thumbsWrap.querySelectorAll('[data-modal-slide]').forEach((btn) => {
+                    const sIdx = parseInt(btn.dataset.modalSlide || '-1', 10);
+                    const active = sIdx === currentIndex;
+                    btn.classList.toggle('is-active', active);
+                    if (active && typeof btn.scrollIntoView === 'function') {
+                        btn.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+                    }
+                });
+            }
+        }
+
+        function openGallery(idx) {
+            renderSlide(parseInt(idx || 0, 10) || 0);
+            modal.classList.add('is-open');
+            modal.setAttribute('aria-hidden', 'false');
+            document.body.classList.add('gallery-modal-open');
+        }
+
+        function closeGallery() {
+            modal.classList.remove('is-open');
+            modal.setAttribute('aria-hidden', 'true');
+            document.body.classList.remove('gallery-modal-open');
+        }
+
+        window.__ssOpenProfileGallery = openGallery;
+        window.__ssCloseProfileGallery = closeGallery;
+
+        document.addEventListener('click', (e) => {
+            const openTrigger = e.target.closest('[data-gallery-open]');
+            if (openTrigger) {
+                e.preventDefault();
+                openGallery(parseInt(openTrigger.dataset.galleryOpen || '0', 10) || 0);
+                return;
+            }
+
+            const thumbTrigger = e.target.closest('.profile-thumb-btn[data-gallery-index]');
+            if (thumbTrigger && !thumbTrigger.closest('#profileGalleryModal')) {
+                e.preventDefault();
+                openGallery(parseInt(thumbTrigger.dataset.galleryIndex || '0', 10) || 0);
+                return;
+            }
+
+            const modalThumb = e.target.closest('#profileGalleryThumbs [data-modal-slide]');
+            if (modalThumb) {
+                e.preventDefault();
+                renderSlide(parseInt(modalThumb.dataset.modalSlide || '0', 10) || 0);
+                return;
+            }
+
+            if (e.target.closest('[data-gallery-close]') || e.target === modal || e.target === stageEl) {
+                if (modal.classList.contains('is-open')) {
+                    closeGallery();
+                }
+            }
+        });
+
+        if (prevBtn) prevBtn.addEventListener('click', (e) => { e.stopPropagation(); renderSlide(currentIndex - 1); });
+        if (nextBtn) nextBtn.addEventListener('click', (e) => { e.stopPropagation(); renderSlide(currentIndex + 1); });
+
+        document.addEventListener('keydown', (e) => {
+            if (!modal.classList.contains('is-open')) return;
+            if (e.key === 'Escape') closeGallery();
+            else if (e.key === 'ArrowLeft') renderSlide(currentIndex - 1);
+            else if (e.key === 'ArrowRight') renderSlide(currentIndex + 1);
+        });
+
+        let touchX = 0;
+        let touchY = 0;
+        let touchActive = false;
+
+        modal.addEventListener('touchstart', (e) => {
+            e.stopPropagation();
+            if (!modal.classList.contains('is-open') || e.touches.length !== 1) {
+                touchActive = false;
+                return;
+            }
+            touchX = e.touches[0].clientX;
+            touchY = e.touches[0].clientY;
+            touchActive = true;
+        }, { passive: true });
+
+        modal.addEventListener('touchmove', (e) => {
+            e.stopPropagation();
+        }, { passive: true });
+
+        modal.addEventListener('touchend', (e) => {
+            e.stopPropagation();
+            if (!touchActive || e.changedTouches.length !== 1) return;
+            touchActive = false;
+            const dx = e.changedTouches[0].clientX - touchX;
+            const dy = e.changedTouches[0].clientY - touchY;
+            if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+                if (dx < 0 && currentIndex < totalSlides - 1) renderSlide(currentIndex + 1);
+                else if (dx > 0 && currentIndex > 0) renderSlide(currentIndex - 1);
+            } else if (dy > 85 && Math.abs(dy) > Math.abs(dx) * 1.5) {
+                closeGallery();
+            }
+        }, { passive: true });
+    })();
+
     // Native Android App Back-Button Bridge (called by MainActivity OnBackPressedCallback)
     window.__ssHandleAndroidBack = function () {
+        // 0. Close full-screen profile photo gallery first
+        const galleryModal = document.getElementById('profileGalleryModal');
+        if (galleryModal && galleryModal.classList.contains('is-open')) {
+            if (typeof window.__ssCloseProfileGallery === 'function') {
+                window.__ssCloseProfileGallery();
+            } else {
+                galleryModal.classList.remove('is-open');
+                galleryModal.setAttribute('aria-hidden', 'true');
+                document.body.classList.remove('gallery-modal-open');
+            }
+            return 'handled';
+        }
+
         // 1. Close open overlays, drawers, dropdowns, modals, or dialogs first
         const navLinks = document.querySelector('.nav-links.open');
         if (navLinks) {

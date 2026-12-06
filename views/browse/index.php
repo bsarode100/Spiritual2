@@ -1,5 +1,7 @@
 <?php 
-/** @var array $rows, $page, $viewerPlan; @var int $total; @var bool $advancedAllowed */ 
+/** @var array $rows, $page, $viewerPlan; @var int $total, $missingCount; @var bool $advancedAllowed, $viewerIncomplete */
+$viewerIncomplete = $viewerIncomplete ?? false;
+$missingCount = $missingCount ?? 0;
 $selectedPath = trim((string)($_GET['path'] ?? ''));
 $selectedOrg  = trim((string)($_GET['organization'] ?? ''));
 $popularPaths = [
@@ -274,13 +276,31 @@ $popularPaths = [
         </div>
 
         <?php if ($page['pages'] > 1): ?>
+            <?php if ($viewerIncomplete): ?>
+                <div class="browse-gate-banner">
+                    <div class="browse-gate-copy">
+                        <strong>🔒 Page 2 onwards requires a complete profile</strong>
+                        <span>
+                            <?php if ($missingCount > 0): ?>
+                                <?= (int)$missingCount ?> required profile detail<?= $missingCount > 1 ? 's' : '' ?> still needed to unlock Page 2+ and send interests.
+                            <?php else: ?>
+                                Finish your profile details &amp; photo to unlock Page 2+ and send interests.
+                            <?php endif; ?>
+                        </span>
+                    </div>
+                    <a href="/profile/edit" class="btn btn-gold btn-sm">Complete Profile →</a>
+                </div>
+            <?php endif; ?>
             <div class="pager">
                 <?php for ($i = 1; $i <= $page['pages']; $i++):
-                    $q = $_GET; $q['page'] = $i; $url = '/browse?' . http_build_query($q); ?>
+                    $q = $_GET; $q['page'] = $i; $url = '/browse?' . http_build_query($q);
+                    $isLockedPage = $viewerIncomplete && $i >= 2; ?>
                     <?php if ($i === $page['page']): ?>
                         <span class="current"><?= $i ?></span>
                     <?php else: ?>
-                        <a href="<?= e($url) ?>"><?= $i ?></a>
+                        <a href="<?= e($url) ?>"<?= $isLockedPage ? ' class="is-locked" title="Complete your profile to unlock Page ' . $i . '"' : '' ?>>
+                            <?= $i ?><?= $isLockedPage ? ' 🔒' : '' ?>
+                        </a>
                     <?php endif; ?>
                 <?php endfor; ?>
             </div>

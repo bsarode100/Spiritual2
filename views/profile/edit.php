@@ -69,7 +69,7 @@ $cls = fn(string $key) => isset($missing[$key]) ? 'field field-error' : 'field';
                     <option value="male" <?= ($profile['gender'] ?? '')==='male' ? 'selected' : '' ?>>Male</option>
                 </select>
             </div>
-            <div class="field"><label>Height (cm)</label><input type="number" name="height_cm" value="<?= e($profile['height_cm'] ?? '') ?>" min="120" max="220"></div>
+            <div id="field-height_cm" class="<?= $cls('height_cm') ?>"><label>Height (cm) <span style="color: var(--c-maroon);">*</span></label><input type="number" name="height_cm" value="<?= e($profile['height_cm'] ?? '') ?>" min="120" max="220" required></div>
             <div id="field-marital_status" class="<?= $cls('marital_status') ?>">
                 <label>Marital Status <span style="color: var(--c-maroon);">*</span></label>
                 <select name="marital_status" required>
@@ -79,13 +79,13 @@ $cls = fn(string $key) => isset($missing[$key]) ? 'field field-error' : 'field';
                     <?php endforeach; ?>
                 </select>
             </div>
-            <div class="field"><label>Mother Tongue</label><input type="text" name="mother_tongue" value="<?= e($profile['mother_tongue'] ?? '') ?>" placeholder="Hindi, Tamil, etc."></div>
+            <div id="field-mother_tongue" class="<?= $cls('mother_tongue') ?>"><label>Mother Tongue <span style="color: var(--c-maroon);">*</span></label><input type="text" name="mother_tongue" value="<?= e($profile['mother_tongue'] ?? '') ?>" placeholder="Hindi, Tamil, etc." required></div>
             <div id="field-religion" class="<?= $cls('religion') ?>">
                 <label>Religion <span style="color: var(--c-maroon);">*</span></label>
                 <input type="text" name="religion" value="<?= e($profile['religion'] ?? 'Hindu') ?>" placeholder="e.g. Hindu, Jain, Buddhist, Sikh..." required>
             </div>
-            <div class="field"><label>Community</label><input type="text" name="community" value="<?= e($profile['community'] ?? '') ?>" placeholder="Brahmin, Vaishnav, etc."></div>
-            <div class="field"><label>Caste</label><input type="text" name="caste" value="<?= e($profile['caste'] ?? '') ?>"></div>
+            <div id="field-community" class="<?= $cls('community') ?>"><label>Caste / Community <span style="color: var(--c-maroon);">*</span></label><input type="text" name="community" value="<?= e($profile['community'] ?? '') ?>" placeholder="Brahmin, Vaishnav, etc." required></div>
+            <div class="field"><label>Sub-Caste (Optional)</label><input type="text" name="caste" value="<?= e($profile['caste'] ?? '') ?>"></div>
             <div class="field"><label>Gotra</label><input type="text" name="gotra" value="<?= e($profile['gotra'] ?? '') ?>"></div>
             <div class="field"><label>Manglik</label>
                 <select name="manglik">
@@ -94,8 +94,8 @@ $cls = fn(string $key) => isset($missing[$key]) ? 'field field-error' : 'field';
                     <option value="yes" <?= ($profile['manglik'] ?? '')==='yes' ? 'selected' : '' ?>>Yes</option>
                 </select>
             </div>
-            <div class="field"><label>Diet</label>
-                <select name="diet">
+            <div id="field-diet" class="<?= $cls('diet') ?>"><label>Diet <span style="color: var(--c-maroon);">*</span></label>
+                <select name="diet" required>
                     <?php foreach (['vegetarian','sattvic','vegan','eggetarian','non_vegetarian','jain'] as $d): ?>
                         <option value="<?= $d ?>" <?= ($profile['diet'] ?? '')===$d ? 'selected' : '' ?>><?= ucfirst(str_replace('_',' ', $d)) ?></option>
                     <?php endforeach; ?>
@@ -152,7 +152,7 @@ $cls = fn(string $key) => isset($missing[$key]) ? 'field field-error' : 'field';
 
         <h3 class="mt-4">Education &amp; Career</h3>
         <div class="form-grid">
-            <div class="field"><label>Education</label><input type="text" name="education" value="<?= e($profile['education'] ?? '') ?>"></div>
+            <div id="field-education" class="<?= $cls('education') ?>"><label>Highest Education <span style="color: var(--c-maroon);">*</span></label><input type="text" name="education" value="<?= e($profile['education'] ?? '') ?>" required></div>
             <div id="field-profession" class="<?= $cls('profession') ?>">
                 <label>Profession <span style="color: var(--c-maroon);">*</span></label>
                 <input type="text" name="profession" value="<?= e($profile['profession'] ?? '') ?>" placeholder="e.g. Software Engineer, Yoga Teacher, Doctor, Seeker..." required>
