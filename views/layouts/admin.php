@@ -11,7 +11,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="<?= asset('css/app.css') ?>">
 </head>
-<body class="<?= is_native_app() ? 'admin-body is-native-app' : 'admin-body' ?>">
+<body class="<?= is_native_app() ? 'admin-body is-native-app is-authenticated' : 'admin-body is-authenticated' ?>" data-auth="1" data-role="admin">
 <div class="admin-shell">
     <aside class="admin-side">
         <div class="admin-side-top">

@@ -18,7 +18,9 @@ import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.webkit.CookieManager;
 import android.webkit.ValueCallback;
+import android.webkit.WebBackForwardList;
 import android.webkit.WebChromeClient;
+import android.webkit.WebHistoryItem;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -29,6 +31,7 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.Toast;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
@@ -63,6 +66,7 @@ public class MainActivity extends AppCompatActivity {
     private ValueCallback<Uri[]> filePathCallback;
     private String cameraPhotoPath;
     private long backPressedTime = 0;
+    private OnBackPressedCallback backCallback;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -99,9 +103,10 @@ public class MainActivity extends AppCompatActivity {
 
         setupWebView();
         setupOfflineRetry();
+        setupBackNavigation();
 
         Map<String, String> extraHeaders = new HashMap<>();
-        extraHeaders.put("X-SpiritualShaadi-App", "1.0.6");
+        extraHeaders.put("X-SpiritualShaadi-App", "1.0.7");
 
         if (savedInstanceState == null) {
             webView.loadUrl(APP_URL, extraHeaders);
@@ -232,7 +237,7 @@ public class MainActivity extends AppCompatActivity {
 
         // Identify native app in User-Agent so website can suppress app install prompts and optimize header padding
         String defaultUa = settings.getUserAgentString();
-        settings.setUserAgentString((defaultUa != null ? defaultUa : "") + " SpiritualShaadiApp/1.0.6");
+        settings.setUserAgentString((defaultUa != null ? defaultUa : "") + " SpiritualShaadiApp/1.0.7");
 
         webView.addJavascriptInterface(new Object() {
             @android.webkit.JavascriptInterface
@@ -490,17 +495,102 @@ public class MainActivity extends AppCompatActivity {
         super.onActivityResult(requestCode, resultCode, data);
     }
 
-    @Override
-    public void onBackPressed() {
-        if (webView.canGoBack()) {
-            webView.goBack();
-        } else {
-            if (backPressedTime + 2000 > System.currentTimeMillis()) {
-                super.onBackPressed();
-            } else {
-                Toast.makeText(this, "Press back again to exit SpiritualShaadi", Toast.LENGTH_SHORT).show();
-                backPressedTime = System.currentTimeMillis();
+    private void setupBackNavigation() {
+        backCallback = new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                handleAppBackNavigation();
             }
+        };
+        getOnBackPressedDispatcher().addCallback(this, backCallback);
+    }
+
+    private void handleAppBackNavigation() {
+        if (webView == null || (offlineLayout != null && offlineLayout.getVisibility() == View.VISIBLE)) {
+            handleDoubleBackExit();
+            return;
+        }
+
+        webView.evaluateJavascript(
+                "(function(){try{return window.__ssHandleAndroidBack ? window.__ssHandleAndroidBack() : null;}catch(e){return null;}})();",
+                value -> {
+                    String action = value != null ? value.replace("\"", "").trim() : "null";
+                    if ("handled".equals(action)) {
+                        return;
+                    }
+                    if ("exit_root".equals(action)) {
+                        handleDoubleBackExit();
+                        return;
+                    }
+                    if (!goBackInWebViewSafely()) {
+                        String curUrl = webView.getUrl();
+                        if (isSecondaryTabUrl(curUrl)) {
+                            webView.loadUrl(APP_URL + "/browse");
+                        } else {
+                            handleDoubleBackExit();
+                        }
+                    }
+                }
+        );
+    }
+
+    private boolean goBackInWebViewSafely() {
+        if (webView == null || !webView.canGoBack()) {
+            return false;
+        }
+        WebBackForwardList history = webView.copyBackForwardList();
+        int curIdx = history.getCurrentIndex();
+        for (int i = curIdx - 1; i >= 0; i--) {
+            WebHistoryItem item = history.getItemAtIndex(i);
+            if (item == null || item.getUrl() == null) continue;
+            String path = extractPath(item.getUrl());
+            if (path.startsWith("/logout")) {
+                return false; // Never step back across a logout boundary
+            }
+            if (isDeadEndFlowPath(path)) {
+                continue; // Skip stale auth / OTP / checkout gateway hops
+            }
+            webView.goBackOrForward(i - curIdx);
+            return true;
+        }
+        return false;
+    }
+
+    private static String extractPath(String url) {
+        if (url == null) return "/";
+        try {
+            String p = Uri.parse(url).getPath();
+            if (p == null || p.isEmpty()) return "/";
+            return p.length() > 1 && p.endsWith("/") ? p.substring(0, p.length() - 1) : p;
+        } catch (Exception e) {
+            return "/";
+        }
+    }
+
+    private static boolean isDeadEndFlowPath(String path) {
+        return "/login".equals(path)
+                || "/register".equals(path)
+                || "/verify-signup-otp".equals(path)
+                || "/verify-login-otp".equals(path)
+                || "/forgot-password".equals(path)
+                || "/reset-password".equals(path)
+                || path.startsWith("/checkout/");
+    }
+
+    private static boolean isSecondaryTabUrl(String url) {
+        String path = extractPath(url);
+        return "/dashboard".equals(path)
+                || "/messages".equals(path)
+                || "/profile/edit".equals(path)
+                || "/packages".equals(path);
+    }
+
+    private void handleDoubleBackExit() {
+        if (backPressedTime + 2000 > System.currentTimeMillis()) {
+            finish();
+        } else {
+            Toast.makeText(this, "Press back again to exit SpiritualShaadi", Toast.LENGTH_SHORT).show();
+            backPressedTime = System.currentTimeMillis();
         }
     }
 

@@ -71,11 +71,14 @@ if (window.matchMedia && (window.matchMedia('(max-width: 768px)').matches || win
 <?php
 $_isChatPage = preg_match('#^/messages/\d+#', parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH));
 $_isNativeApp = is_native_app();
+$_isAuth = Auth::check();
+$_isAdmin = $_isAuth && Auth::isAdmin();
 $_bodyClasses = [];
 if ($_isChatPage) $_bodyClasses[] = 'is-chat-page';
 if ($_isNativeApp) $_bodyClasses[] = 'is-native-app';
+if ($_isAuth) $_bodyClasses[] = 'is-authenticated';
 ?>
-<body class="<?= implode(' ', $_bodyClasses) ?>">
+<body class="<?= implode(' ', $_bodyClasses) ?>" data-auth="<?= $_isAuth ? '1' : '0' ?>" data-role="<?= $_isAdmin ? 'admin' : ($_isAuth ? 'member' : 'guest') ?>">
 <?php include __DIR__ . '/../partials/app_banner.php'; ?>
 <?php include __DIR__ . '/../partials/nav.php'; ?>
 

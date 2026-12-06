@@ -32,8 +32,10 @@
 </head>
 <?php
 $_isNativeApp = is_native_app();
+$_isAuth = Auth::check();
+$_isAdmin = $_isAuth && Auth::isAdmin();
 ?>
-<body class="<?= $_isNativeApp ? 'is-native-app' : '' ?>">
+<body class="<?= $_isNativeApp ? 'is-native-app' : '' ?><?= $_isAuth ? ' is-authenticated' : '' ?>" data-auth="<?= $_isAuth ? '1' : '0' ?>" data-role="<?= $_isAdmin ? 'admin' : ($_isAuth ? 'member' : 'guest') ?>">
 <?php include __DIR__ . '/../partials/app_banner.php'; ?>
 <?php
 $isOnboarding = str_contains($_SERVER['REQUEST_URI'] ?? '', 'onboarding');

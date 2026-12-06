@@ -784,4 +784,90 @@
             navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
         });
     }
+
+    // Native Android App Back-Button Bridge (called by MainActivity OnBackPressedCallback)
+    window.__ssHandleAndroidBack = function () {
+        // 1. Close open overlays, drawers, dropdowns, modals, or dialogs first
+        const navLinks = document.querySelector('.nav-links.open');
+        if (navLinks) {
+            navLinks.classList.remove('open');
+            navLinks.style.maxHeight = '';
+            document.body.classList.remove('mobile-menu-open');
+            const toggleBtn = document.querySelector('.mobile-toggle');
+            if (toggleBtn) {
+                toggleBtn.setAttribute('aria-expanded', 'false');
+                toggleBtn.classList.remove('is-active');
+            }
+            return 'handled';
+        }
+
+        const adminNav = document.getElementById('adminNav');
+        if (adminNav && adminNav.classList.contains('is-open')) {
+            adminNav.classList.remove('is-open');
+            const adminBtn = document.getElementById('adminMenuToggle');
+            if (adminBtn) adminBtn.setAttribute('aria-expanded', 'false');
+            return 'handled';
+        }
+
+        const openFilterForm = document.querySelector('.mobile-filters-collapsible.is-open');
+        if (openFilterForm) {
+            openFilterForm.classList.remove('is-open');
+            const filterBtn = document.getElementById('mobileFilterToggle');
+            if (filterBtn) filterBtn.classList.remove('is-active');
+            return 'handled';
+        }
+
+        const openCombobox = document.querySelector('.custom-combobox.is-open');
+        if (openCombobox) {
+            openCombobox.classList.remove('is-open');
+            const trigger = openCombobox.querySelector('.combobox-trigger');
+            if (trigger) trigger.setAttribute('aria-expanded', 'false');
+            const parentField = openCombobox.closest('.field');
+            if (parentField) parentField.classList.remove('is-combobox-open');
+            return 'handled';
+        }
+
+        const openDialog = document.querySelector('dialog[open]');
+        if (openDialog) {
+            if (typeof openDialog.close === 'function') openDialog.close();
+            else openDialog.removeAttribute('open');
+            return 'handled';
+        }
+
+        const reportModal = document.getElementById('reportProfileModal');
+        if (reportModal && getComputedStyle(reportModal).display !== 'none') {
+            reportModal.style.display = 'none';
+            return 'handled';
+        }
+
+        // 2. Smart tab / root routing vs detail back navigation
+        const path = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
+        const isAuth = document.body?.dataset?.auth === '1';
+        const isAdmin = document.body?.dataset?.role === 'admin';
+
+        if (!isAuth) {
+            if (path === '/') return 'exit_root';
+            return 'go_back';
+        }
+
+        if (isAdmin) {
+            if (path === '/admin') return 'exit_root';
+            if (path === '/browse') return 'exit_root';
+            if (['/dashboard', '/messages', '/profile/edit', '/packages'].includes(path)) {
+                window.location.replace('/browse');
+                return 'handled';
+            }
+            return 'go_back';
+        }
+
+        // Member app: /browse (Matches) is the primary start screen; secondary tabs return here first
+        if (path === '/browse') {
+            return 'exit_root';
+        }
+        if (['/dashboard', '/messages', '/profile/edit', '/packages'].includes(path)) {
+            window.location.replace('/browse');
+            return 'handled';
+        }
+        return 'go_back';
+    };
 })();

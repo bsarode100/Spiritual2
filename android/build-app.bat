@@ -46,19 +46,19 @@ echo.
 echo [3/3] Copying signed release artifacts to release folder...
 if not exist "release" mkdir "release"
 if exist "app\build\outputs\apk\release\app-release.apk" (
-    copy /y "app\build\outputs\apk\release\app-release.apk" "release\SpiritualShaadi-v1.0.4.apk"
+    copy /y "app\build\outputs\apk\release\app-release.apk" "release\SpiritualShaadi-v1.0.7.apk"
     copy /y "app\build\outputs\apk\release\app-release.apk" "release\SpiritualShaadi.apk"
 )
 if exist "app\build\outputs\bundle\release\app-release.aab" (
-    copy /y "app\build\outputs\bundle\release\app-release.aab" "release\SpiritualShaadi-v1.0.4.aab"
+    copy /y "app\build\outputs\bundle\release\app-release.aab" "release\SpiritualShaadi-v1.0.7.aab"
     copy /y "app\build\outputs\bundle\release\app-release.aab" "release\com.spiritualshaadi.aab"
 )
 
 echo.
 echo ===================================================
 echo   Build Successful!
-echo   Play Store AAB: release\SpiritualShaadi-v1.0.4.aab
-echo   Direct Install APK: release\SpiritualShaadi-v1.0.4.apk
+echo   Play Store AAB: release\SpiritualShaadi-v1.0.7.aab
+echo   Direct Install APK: release\SpiritualShaadi-v1.0.7.apk
 echo ===================================================
 echo.
 pause
