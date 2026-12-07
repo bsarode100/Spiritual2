@@ -172,7 +172,7 @@ $previewQr = "https://quickchart.io/qr?size=180&margin=2&text=" . rawurlencode($
                         <strong><?= e($p['user_name'] ?? '—') ?></strong><br>
                         <small style="color: var(--c-muted);"><?= e($p['user_email'] ?? '') ?></small>
                     </td>
-                    <td><?= e($p['package_name'] ?? ucfirst($p['purchase_type'] ?? 'Package')) ?></td>
+                    <td><?= e($p['package_name'] ?? ucfirst($p['purchase_type'] ?? 'Package')) ?><?php if (!empty($p['coupon_code'])): ?><br><span class="pill green" style="font-size:0.72rem; margin-top:2px;">🎟️ <?= e($p['coupon_code']) ?> (−₹<?= number_format((float)($p['discount_amount'] ?? 0), 0) ?>)</span><?php endif; ?></td>
                     <td><strong style="color: #059669;">₹<?= number_format((float)$p['amount'], 2) ?></strong></td>
                     <td>
                         <span class="pill <?= $p['status'] === 'paid' ? 'green' : ($p['status'] === 'failed' ? 'red' : '') ?>">

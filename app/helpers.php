@@ -2400,3 +2400,209 @@ function format_signup_source_label(?string $source, ?string $platform = null): 
     }
     return $platform === 'app' ? '📱 Android App' : 'Before tracking';
 }
+
+// ============================================================
+// Promo Coupons & Discount Helpers
+// ============================================================
+
+function ensure_coupons_schema(): void {
+    static $done = false;
+    if ($done) return;
+    $done = true;
+    try {
+        DB::pdo()->exec("CREATE TABLE IF NOT EXISTS `coupons` (
+            `id`                  BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            `code`                VARCHAR(40) NOT NULL,
+            `discount_percent`    TINYINT UNSIGNED NOT NULL,
+            `max_discount_amount` DECIMAL(10,2) DEFAULT NULL,
+            `apply_all_plans`     TINYINT(1) NOT NULL DEFAULT 1,
+            `max_uses`            INT UNSIGNED DEFAULT NULL,
+            `expires_at`          DATETIME NOT NULL,
+            `status`              ENUM('active','cancelled') NOT NULL DEFAULT 'active',
+            `notes`               VARCHAR(255) DEFAULT NULL,
+            `created_by`          BIGINT UNSIGNED DEFAULT NULL,
+            `cancelled_by`        BIGINT UNSIGNED DEFAULT NULL,
+            `cancelled_at`        DATETIME DEFAULT NULL,
+            `created_at`          DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            `updated_at`          DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (`id`),
+            UNIQUE KEY `coupons_code_unique` (`code`),
+            KEY `coupons_status_exp_idx` (`status`, `expires_at`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+        DB::pdo()->exec("CREATE TABLE IF NOT EXISTS `coupon_packages` (
+            `coupon_id`  BIGINT UNSIGNED NOT NULL,
+            `package_id` BIGINT UNSIGNED NOT NULL,
+            PRIMARY KEY (`coupon_id`, `package_id`),
+            CONSTRAINT `coupon_pkg_coupon_fk` FOREIGN KEY (`coupon_id`)  REFERENCES `coupons`  (`id`) ON DELETE CASCADE,
+            CONSTRAINT `coupon_pkg_pkg_fk`    FOREIGN KEY (`package_id`) REFERENCES `packages` (`id`) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+        DB::pdo()->exec("CREATE TABLE IF NOT EXISTS `coupon_redemptions` (
+            `id`              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            `coupon_id`       BIGINT UNSIGNED NOT NULL,
+            `user_id`         BIGINT UNSIGNED NOT NULL,
+            `payment_id`      BIGINT UNSIGNED DEFAULT NULL,
+            `package_id`      BIGINT UNSIGNED DEFAULT NULL,
+            `original_amount` DECIMAL(10,2) NOT NULL DEFAULT 0,
+            `discount_amount` DECIMAL(10,2) NOT NULL DEFAULT 0,
+            `final_amount`    DECIMAL(10,2) NOT NULL DEFAULT 0,
+            `redeemed_at`     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (`id`),
+            UNIQUE KEY `coupon_user_unique` (`coupon_id`, `user_id`),
+            KEY `coupon_redemptions_user_idx` (`user_id`),
+            KEY `coupon_redemptions_payment_idx` (`payment_id`),
+            CONSTRAINT `coupon_redemp_coupon_fk` FOREIGN KEY (`coupon_id`) REFERENCES `coupons` (`id`) ON DELETE CASCADE,
+            CONSTRAINT `coupon_redemp_user_fk`   FOREIGN KEY (`user_id`)   REFERENCES `users`   (`id`) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+        foreach ([
+            "ALTER TABLE `payments` ADD COLUMN `original_amount` DECIMAL(10,2) DEFAULT NULL AFTER `amount`",
+            "ALTER TABLE `payments` ADD COLUMN `discount_amount` DECIMAL(10,2) NOT NULL DEFAULT 0 AFTER `original_amount`",
+            "ALTER TABLE `payments` ADD COLUMN `coupon_id` BIGINT UNSIGNED DEFAULT NULL AFTER `discount_amount`",
+            "ALTER TABLE `payments` ADD COLUMN `coupon_code` VARCHAR(40) DEFAULT NULL AFTER `coupon_id`",
+            "ALTER TABLE `payments` ADD KEY `payments_coupon_idx` (`coupon_id`)",
+        ] as $stmt) {
+            try { DB::pdo()->exec($stmt); } catch (\Throwable $e) { /* already migrated */ }
+        }
+    } catch (\Throwable $e) {
+        // Safe best-effort migration
+    }
+}
+
+function normalize_coupon_code(?string $code): string {
+    return strtoupper(trim((string)$code));
+}
+
+function coupon_package_ids(int $couponId): array {
+    if ($couponId <= 0) return [];
+    $rows = DB::all('SELECT package_id FROM coupon_packages WHERE coupon_id = ?', [$couponId]);
+    return array_map(static fn($r) => (int)$r['package_id'], $rows);
+}
+
+function calculate_coupon_discount(array $coupon, float $originalAmount): array {
+    $original = max(0.0, round($originalAmount, 2));
+    $pct = max(0, min(100, (int)($coupon['discount_percent'] ?? 0)));
+    $discount = $pct >= 100 ? $original : round(($original * $pct) / 100, 0);
+
+    if (isset($coupon['max_discount_amount']) && $coupon['max_discount_amount'] !== null && (float)$coupon['max_discount_amount'] > 0) {
+        $discount = min($discount, round((float)$coupon['max_discount_amount'], 0));
+    }
+
+    $discount = max(0.0, min($original, (float)$discount));
+    $final = max(0.0, round($original - $discount, 2));
+
+    return [
+        'original_amount' => $original,
+        'discount_amount' => $discount,
+        'final_amount'    => $final,
+    ];
+}
+
+function validate_coupon_for_package(string $rawCode, array $pkg, int $userId): array {
+    ensure_coupons_schema();
+    $code = normalize_coupon_code($rawCode);
+    $original = max(0.0, round((float)($pkg['price'] ?? 0), 2));
+    $basePricing = [
+        'original_amount' => $original,
+        'discount_amount' => 0.0,
+        'final_amount'    => $original,
+    ];
+
+    if ($code === '' || !preg_match('/^[A-Z0-9_-]{3,40}$/', $code)) {
+        return ['ok' => false, 'error' => 'Please enter a valid coupon code.', 'coupon' => null, 'pricing' => $basePricing];
+    }
+
+    $coupon = DB::one('SELECT * FROM coupons WHERE code = ? LIMIT 1', [$code]);
+    if (!$coupon) {
+        return ['ok' => false, 'error' => 'Coupon code "' . $code . '" does not exist.', 'coupon' => null, 'pricing' => $basePricing];
+    }
+
+    if (($coupon['status'] ?? '') !== 'active') {
+        return ['ok' => false, 'error' => 'This coupon code has been cancelled.', 'coupon' => null, 'pricing' => $basePricing];
+    }
+
+    if (!empty($coupon['expires_at']) && strtotime((string)$coupon['expires_at']) < time()) {
+        return ['ok' => false, 'error' => 'This coupon code expired on ' . date('M j, Y', strtotime((string)$coupon['expires_at'])) . '.', 'coupon' => null, 'pricing' => $basePricing];
+    }
+
+    if ((int)($coupon['apply_all_plans'] ?? 1) !== 1) {
+        $allowedIds = coupon_package_ids((int)$coupon['id']);
+        if (!in_array((int)$pkg['id'], $allowedIds, true)) {
+            $planNames = [];
+            if ($allowedIds) {
+                $placeholders = implode(',', array_fill(0, count($allowedIds), '?'));
+                $planRows = DB::all("SELECT name FROM packages WHERE id IN ($placeholders) ORDER BY display_order, id", $allowedIds);
+                $planNames = array_map(static fn($r) => $r['name'], $planRows);
+            }
+            $hint = $planNames ? (' Valid for: ' . implode(', ', $planNames) . '.') : '';
+            return ['ok' => false, 'error' => 'This coupon is not applicable to ' . ($pkg['name'] ?? 'this plan') . '.' . $hint, 'coupon' => null, 'pricing' => $basePricing];
+        }
+    }
+
+    if ($userId > 0) {
+        $alreadyUsed = DB::val('SELECT 1 FROM coupon_redemptions WHERE coupon_id = ? AND user_id = ? LIMIT 1', [(int)$coupon['id'], $userId]);
+        if ($alreadyUsed) {
+            return ['ok' => false, 'error' => 'You have already used this coupon code (limit: 1 use per member).', 'coupon' => null, 'pricing' => $basePricing];
+        }
+    }
+
+    if ($coupon['max_uses'] !== null && (int)$coupon['max_uses'] > 0) {
+        $totalUsed = (int)DB::val('SELECT COUNT(*) FROM coupon_redemptions WHERE coupon_id = ?', [(int)$coupon['id']]);
+        if ($totalUsed >= (int)$coupon['max_uses']) {
+            return ['ok' => false, 'error' => 'This coupon has reached its maximum usage limit.', 'coupon' => null, 'pricing' => $basePricing];
+        }
+    }
+
+    $pricing = calculate_coupon_discount($coupon, $original);
+    return [
+        'ok'      => true,
+        'error'   => null,
+        'coupon'  => $coupon,
+        'pricing' => $pricing,
+    ];
+}
+
+function record_coupon_redemption(array $pmt, bool $strict = false): void {
+    if (empty($pmt['coupon_id']) || empty($pmt['user_id'])) return;
+    ensure_coupons_schema();
+
+    $original = isset($pmt['original_amount']) && $pmt['original_amount'] !== null
+        ? (float)$pmt['original_amount']
+        : (float)($pmt['amount'] ?? 0);
+    $discount = (float)($pmt['discount_amount'] ?? 0);
+    $final    = (float)($pmt['amount'] ?? 0);
+    $now      = date('Y-m-d H:i:s');
+
+    if ($strict) {
+        DB::insert('coupon_redemptions', [
+            'coupon_id'       => (int)$pmt['coupon_id'],
+            'user_id'         => (int)$pmt['user_id'],
+            'payment_id'      => !empty($pmt['id']) ? (int)$pmt['id'] : null,
+            'package_id'      => !empty($pmt['package_id']) ? (int)$pmt['package_id'] : null,
+            'original_amount' => $original,
+            'discount_amount' => $discount,
+            'final_amount'    => $final,
+            'redeemed_at'     => $now,
+        ]);
+        return;
+    }
+
+    try {
+        DB::q(
+            'INSERT IGNORE INTO coupon_redemptions (coupon_id, user_id, payment_id, package_id, original_amount, discount_amount, final_amount, redeemed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            [
+                (int)$pmt['coupon_id'],
+                (int)$pmt['user_id'],
+                !empty($pmt['id']) ? (int)$pmt['id'] : null,
+                !empty($pmt['package_id']) ? (int)$pmt['package_id'] : null,
+                $original,
+                $discount,
+                $final,
+                $now,
+            ]
+        );
+    } catch (\Throwable $e) {
+        // Best-effort idempotent logging for already-captured gateway payments
+    }
+}

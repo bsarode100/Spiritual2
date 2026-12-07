@@ -12,6 +12,11 @@
 </div>
 <div class="stat-cards mb-4">
     <div class="stat-card"><div class="label">Verification Revenue</div><div class="value">Rs <?= number_format((float)$totals['verification'], 0) ?></div></div>
+    <div class="stat-card">
+        <div class="label">Coupon Discounts</div>
+        <div class="value" style="color: var(--c-maroon);">Rs <?= number_format((float)($totals['coupon_discount'] ?? 0), 0) ?></div>
+        <div class="stat-sub"><?= number_format((int)($totals['coupon_orders'] ?? 0)) ?> discounted orders · <a href="/admin/coupons">Manage</a></div>
+    </div>
 </div>
 
 <div class="admin-card mb-4">

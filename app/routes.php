@@ -507,70 +507,204 @@ $r->get('/checkout/{id}', function ($a) { checkout_start('package', (int)$a['id'
 $r->get('/checkout/addon/{id}', function ($a) { checkout_start('addon', (int)$a['id']); });
 $r->get('/checkout/verification/{id}', function ($a) { checkout_start('verification', (int)$a['id']); });
 
-function checkout_start(string $kind, int $itemId): void {
+$r->post('/checkout/coupon', function () {
     Auth::require();
+    ensure_coupons_schema();
+    $packageId = (int)($_POST['package_id'] ?? 0);
+    $action = ($_POST['action'] ?? 'apply') === 'remove' ? 'remove' : 'apply';
 
-    // Resolve the item + amount for this purchase kind.
-    $item = null; $amount = 0.0; $label = ''; $notes = ['user_id' => (string) Auth::id(), 'kind' => $kind, 'item_id' => (string)$itemId];
-    if ($kind === 'package') {
-        $item = DB::one('SELECT * FROM packages WHERE id = ? AND is_active = 1', [$itemId]);
-        if (!$item) { http_response_code(404); view('errors/404'); return; }
-        if ((float)$item['price'] <= 0) {
-            flash('success', 'You are already on the free plan.');
-            redirect('/dashboard');
-        }
-        $amount = (float) $item['price'];
-        $label = $item['name'];
-    } elseif ($kind === 'addon') {
-        $item = DB::one('SELECT * FROM addons WHERE id = ? AND is_active = 1', [$itemId]);
-        if (!$item) { http_response_code(404); view('errors/404'); return; }
-        $amount = (float) $item['price'];
-        $label = $item['name'];
-    } else { // verification
-        $item = DB::one('SELECT * FROM verification_requests WHERE id = ? AND user_id = ?', [$itemId, Auth::id()]);
-        if (!$item) { http_response_code(404); view('errors/404'); return; }
-        if ((float)$item['amount'] <= 0 || $item['status'] !== 'pending_payment') {
-            DB::update('verification_requests', ['status' => 'pending_upload', 'amount' => 0], ['id' => $item['id']]);
-            flash('success', 'Verification is free — please submit your documents below.');
-            redirect('/verification');
-        }
-        $amount = (float) $item['amount'];
-        $label = $item['tier'] === 'selfie' ? 'Selfie + Identity Verification' : 'Identity Verification';
+    $pkg = DB::one('SELECT * FROM packages WHERE id = ? AND is_active = 1', [$packageId]);
+    if (!$pkg || (float)$pkg['price'] <= 0) {
+        flash('error', 'Selected plan is unavailable.');
+        redirect('/packages');
     }
 
-    // Prioritize YouPI UPI Gateway if enabled (default on)
-    $youpiEnabled = setting('youpi_enabled', '1') === '1';
-    if ($youpiEnabled) {
-        $paymentId = DB::insert('payments', [
-            'user_id'          => Auth::id(),
-            'package_id'       => $kind === 'package' ? (int)$item['id'] : null,
-            'purchase_type'    => $kind,
-            'item_id'          => (int)($item['id'] ?? 0),
-            'gateway'          => 'youpi',
-            'gateway_order_id' => 'SS_' . Auth::id() . '_' . time(),
-            'amount'           => $amount,
-            'currency'         => 'INR',
-            'status'           => 'created',
-            'notes'            => json_encode($notes),
+    if ($action === 'remove') {
+        unset($_SESSION['checkout_coupons'][$packageId]);
+        flash('info', 'Coupon removed.');
+        redirect('/checkout/' . $packageId);
+    }
+
+    $code = normalize_coupon_code($_POST['coupon_code'] ?? '');
+    $res = validate_coupon_for_package($code, $pkg, Auth::id());
+    if (!$res['ok']) {
+        flash('error', $res['error']);
+        redirect('/checkout/' . $packageId);
+    }
+
+    $_SESSION['checkout_coupons'][$packageId] = $res['coupon']['code'];
+    $disc  = (float)$res['pricing']['discount_amount'];
+    $final = (float)$res['pricing']['final_amount'];
+    if ($final <= 0) {
+        flash('success', 'Coupon ' . $res['coupon']['code'] . ' applied! 100% discount — your plan is ₹0.');
+    } else {
+        flash('success', 'Coupon ' . $res['coupon']['code'] . ' applied! You save ₹' . number_format($disc, 0) . '.');
+    }
+    redirect('/checkout/' . $packageId);
+});
+
+$r->post('/checkout/redeem-free', function () {
+    Auth::require();
+    ensure_coupons_schema();
+    $packageId = (int)($_POST['package_id'] ?? 0);
+    $code = normalize_coupon_code($_POST['coupon_code'] ?? ($_SESSION['checkout_coupons'][$packageId] ?? ''));
+
+    $pkg = DB::one('SELECT * FROM packages WHERE id = ? AND is_active = 1', [$packageId]);
+    if (!$pkg || (float)$pkg['price'] <= 0) {
+        flash('error', 'Selected plan is unavailable.');
+        redirect('/packages');
+    }
+
+    $res = validate_coupon_for_package($code, $pkg, Auth::id());
+    if (!$res['ok']) {
+        unset($_SESSION['checkout_coupons'][$packageId]);
+        flash('error', $res['error']);
+        redirect('/checkout/' . $packageId);
+    }
+
+    if ((float)$res['pricing']['final_amount'] > 0) {
+        flash('error', 'This coupon requires completing payment for the remaining balance.');
+        redirect('/checkout/' . $packageId);
+    }
+
+    $pdo = DB::pdo();
+    $pdo->beginTransaction();
+    try {
+        $stmt = $pdo->prepare('SELECT * FROM coupons WHERE id = ? FOR UPDATE');
+        $stmt->execute([(int)$res['coupon']['id']]);
+        $lockedCoupon = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$lockedCoupon || ($lockedCoupon['status'] ?? '') !== 'active' || strtotime((string)$lockedCoupon['expires_at']) < time()) {
+            throw new RuntimeException('This coupon is no longer active.');
+        }
+        if ($lockedCoupon['max_uses'] !== null && (int)$lockedCoupon['max_uses'] > 0) {
+            $cntStmt = $pdo->prepare('SELECT COUNT(*) FROM coupon_redemptions WHERE coupon_id = ?');
+            $cntStmt->execute([(int)$lockedCoupon['id']]);
+            if ((int)$cntStmt->fetchColumn() >= (int)$lockedCoupon['max_uses']) {
+                throw new RuntimeException('This coupon has reached its maximum usage limit.');
+            }
+        }
+
+        $originalAmount = (float)$res['pricing']['original_amount'];
+        $discountAmount = (float)$res['pricing']['discount_amount'];
+        $orderRef = 'CPN_' . Auth::id() . '_' . time();
+        $txnRef   = 'COUPON_' . $lockedCoupon['code'] . '_' . Auth::id();
+
+        $redempStmt = $pdo->prepare(
+            'INSERT INTO coupon_redemptions (coupon_id, user_id, payment_id, package_id, original_amount, discount_amount, final_amount, redeemed_at) VALUES (?, ?, NULL, ?, ?, ?, 0, ?)'
+        );
+        $redempStmt->execute([
+            (int)$lockedCoupon['id'],
+            Auth::id(),
+            $packageId,
+            $originalAmount,
+            $discountAmount,
+            date('Y-m-d H:i:s'),
         ]);
-        $payment = DB::one('SELECT * FROM payments WHERE id = ?', [$paymentId]);
+        $redempId = (int)$pdo->lastInsertId();
 
-        view('checkout/youpi', [
-            'pkg'        => [
-                'name'          => $label,
-                'price'         => $amount,
-                'currency'      => 'INR',
-                'duration_days' => (int)($item['duration_days'] ?? 0),
-                'tagline'       => $item['tagline'] ?? ($kind === 'verification' ? 'Independent trust verification' : ''),
-            ],
-            'payment'    => $payment,
-            'portal_url' => setting('youpi_portal_url', 'http://66.116.241.172:7000'),
-            'user'       => Auth::user(),
-            'kind'       => $kind,
-        ], null);
-        return;
+        DB::q(
+            "DELETE FROM payments WHERE user_id = ? AND purchase_type = 'package' AND package_id = ? AND status = 'created' AND (gateway_payment_id IS NULL OR gateway_payment_id = '')",
+            [Auth::id(), $packageId]
+        );
+
+        $paymentId = DB::insert('payments', [
+            'user_id'            => Auth::id(),
+            'package_id'         => $packageId,
+            'purchase_type'      => 'package',
+            'item_id'            => $packageId,
+            'gateway'            => 'coupon',
+            'gateway_order_id'   => $orderRef,
+            'gateway_payment_id' => $txnRef,
+            'amount'             => 0,
+            'original_amount'    => $originalAmount,
+            'discount_amount'    => $discountAmount,
+            'coupon_id'          => (int)$lockedCoupon['id'],
+            'coupon_code'        => $lockedCoupon['code'],
+            'currency'           => 'INR',
+            'status'             => 'paid',
+            'notes'              => json_encode([
+                'user_id' => (string)Auth::id(),
+                'kind'    => 'package',
+                'item_id' => (string)$packageId,
+                'coupon'  => $lockedCoupon['code'],
+            ]),
+        ]);
+
+        DB::update('coupon_redemptions', ['payment_id' => $paymentId], ['id' => $redempId]);
+
+        $subId = activate_membership(Auth::id(), $pkg, $txnRef, 0.0, $paymentId);
+        DB::update('payments', ['subscription_id' => $subId], ['id' => $paymentId]);
+
+        $pdo->commit();
+        clear_user_membership_cache(Auth::id());
+        unset($_SESSION['checkout_coupons'][$packageId]);
+        redirect('/checkout/success?p=' . $paymentId);
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        unset($_SESSION['checkout_coupons'][$packageId]);
+        $msg = (str_contains($e->getMessage(), 'Duplicate') || str_contains($e->getMessage(), '1062'))
+            ? 'You have already used this coupon code.'
+            : $e->getMessage();
+        flash('error', $msg ?: 'Could not redeem coupon. Please try again.');
+        redirect('/checkout/' . $packageId);
+    }
+});
+
+$r->post('/checkout/razorpay-order', function () {
+    Auth::require();
+    ensure_coupons_schema();
+    $packageId = (int)($_POST['package_id'] ?? 0);
+    $pkg = DB::one('SELECT * FROM packages WHERE id = ? AND is_active = 1', [$packageId]);
+    if (!$pkg || (float)$pkg['price'] <= 0) {
+        flash('error', 'Selected plan is unavailable.');
+        redirect('/packages');
     }
 
+    $originalAmount = round((float)$pkg['price'], 2);
+    $amount         = $originalAmount;
+    $discountAmount = 0.0;
+    $coupon         = null;
+
+    $sessionCode = normalize_coupon_code($_SESSION['checkout_coupons'][$packageId] ?? ($_POST['coupon_code'] ?? ''));
+    if ($sessionCode !== '') {
+        $res = validate_coupon_for_package($sessionCode, $pkg, Auth::id());
+        if (!$res['ok']) {
+            unset($_SESSION['checkout_coupons'][$packageId]);
+            flash('error', $res['error']);
+            redirect('/checkout/' . $packageId);
+        }
+        $coupon         = $res['coupon'];
+        $originalAmount = (float)$res['pricing']['original_amount'];
+        $discountAmount = (float)$res['pricing']['discount_amount'];
+        $amount         = (float)$res['pricing']['final_amount'];
+    }
+
+    if ($amount <= 0) {
+        redirect('/checkout/' . $packageId);
+    }
+
+    $notes = [
+        'user_id' => (string)Auth::id(),
+        'kind'    => 'package',
+        'item_id' => (string)$packageId,
+    ];
+    if ($coupon) {
+        $notes['coupon'] = $coupon['code'];
+    }
+
+    launch_razorpay_order('package', $pkg, $pkg['name'], $amount, $originalAmount, $discountAmount, $coupon, $notes);
+});
+
+function launch_razorpay_order(
+    string $kind,
+    array $item,
+    string $label,
+    float $amount,
+    float $originalAmount,
+    float $discountAmount,
+    ?array $coupon,
+    array $notes
+): void {
     $enabled = setting('razorpay_enabled') === '1';
     $keyId   = setting('razorpay_key_id');
     $secret  = setting('razorpay_key_secret');
@@ -619,6 +753,10 @@ function checkout_start(string $kind, int $itemId): void {
         'gateway'          => 'razorpay',
         'gateway_order_id' => $order['id'],
         'amount'           => $amount,
+        'original_amount'  => $originalAmount,
+        'discount_amount'  => $discountAmount,
+        'coupon_id'        => $coupon ? (int)$coupon['id'] : null,
+        'coupon_code'      => $coupon ? $coupon['code'] : null,
         'currency'         => 'INR',
         'status'           => 'created',
         'notes'            => json_encode($payload['notes']),
@@ -626,16 +764,189 @@ function checkout_start(string $kind, int $itemId): void {
 
     view('checkout/razorpay', [
         'pkg'      => [
-            'name' => $label,
-            'price' => $amount,
-            'currency' => 'INR',
-            'duration_days' => (int)($item['duration_days'] ?? 0),
-            'tagline' => $item['tagline'] ?? ($kind === 'verification' ? 'Independent trust verification' : ''),
+            'name'            => $label,
+            'price'           => $amount,
+            'original_price'  => $originalAmount,
+            'discount_amount' => $discountAmount,
+            'coupon_code'     => $coupon ? $coupon['code'] : null,
+            'currency'        => 'INR',
+            'duration_days'   => (int)($item['duration_days'] ?? 0),
+            'tagline'         => $item['tagline'] ?? ($kind === 'verification' ? 'Independent trust verification' : ''),
         ],
         'order'    => $order,
         'key_id'   => $keyId,
         'user'     => Auth::user(),
     ], null);
+}
+
+function checkout_start(string $kind, int $itemId): void {
+    Auth::require();
+    ensure_coupons_schema();
+
+    // Resolve the item + amount for this purchase kind.
+    $item = null;
+    $amount = 0.0;
+    $originalAmount = 0.0;
+    $discountAmount = 0.0;
+    $coupon = null;
+    $label = '';
+    $notes = ['user_id' => (string) Auth::id(), 'kind' => $kind, 'item_id' => (string)$itemId];
+
+    if ($kind === 'package') {
+        $item = DB::one('SELECT * FROM packages WHERE id = ? AND is_active = 1', [$itemId]);
+        if (!$item) { http_response_code(404); view('errors/404'); return; }
+        if ((float)$item['price'] <= 0) {
+            flash('success', 'You are already on the free plan.');
+            redirect('/dashboard');
+        }
+        $originalAmount = round((float)$item['price'], 2);
+        $amount = $originalAmount;
+        $label = $item['name'];
+
+        if (!empty($_GET['coupon'])) {
+            $qCode = normalize_coupon_code((string)$_GET['coupon']);
+            $res = validate_coupon_for_package($qCode, $item, Auth::id());
+            if ($res['ok']) {
+                $_SESSION['checkout_coupons'][$itemId] = $res['coupon']['code'];
+            } else {
+                flash('error', $res['error']);
+            }
+        }
+
+        $sessionCode = normalize_coupon_code($_SESSION['checkout_coupons'][$itemId] ?? '');
+        if ($sessionCode !== '') {
+            $res = validate_coupon_for_package($sessionCode, $item, Auth::id());
+            if ($res['ok']) {
+                $coupon         = $res['coupon'];
+                $originalAmount = (float)$res['pricing']['original_amount'];
+                $discountAmount = (float)$res['pricing']['discount_amount'];
+                $amount         = (float)$res['pricing']['final_amount'];
+                $notes['coupon'] = $coupon['code'];
+            } else {
+                unset($_SESSION['checkout_coupons'][$itemId]);
+                flash('error', $res['error']);
+            }
+        }
+    } elseif ($kind === 'addon') {
+        $item = DB::one('SELECT * FROM addons WHERE id = ? AND is_active = 1', [$itemId]);
+        if (!$item) { http_response_code(404); view('errors/404'); return; }
+        $amount = round((float)$item['price'], 2);
+        $originalAmount = $amount;
+        $label = $item['name'];
+    } else { // verification
+        $item = DB::one('SELECT * FROM verification_requests WHERE id = ? AND user_id = ?', [$itemId, Auth::id()]);
+        if (!$item) { http_response_code(404); view('errors/404'); return; }
+        if ((float)$item['amount'] <= 0 || $item['status'] !== 'pending_payment') {
+            DB::update('verification_requests', ['status' => 'pending_upload', 'amount' => 0], ['id' => $item['id']]);
+            flash('success', 'Verification is free — please submit your documents below.');
+            redirect('/verification');
+        }
+        $amount = round((float)$item['amount'], 2);
+        $originalAmount = $amount;
+        $label = $item['tier'] === 'selfie' ? 'Selfie + Identity Verification' : 'Identity Verification';
+    }
+
+    // Prioritize YouPI UPI Gateway if enabled (default on)
+    $youpiEnabled = setting('youpi_enabled', '1') === '1';
+    if ($youpiEnabled) {
+        $payment = null;
+        if ($kind === 'package' && $amount <= 0) {
+            DB::q(
+                "DELETE FROM payments WHERE user_id = ? AND purchase_type = 'package' AND package_id = ? AND status = 'created' AND (gateway_payment_id IS NULL OR gateway_payment_id = '')",
+                [Auth::id(), $itemId]
+            );
+        } else {
+            if ($kind === 'package') {
+                // Reuse the user's active un-submitted checkout payment so coupon changes keep YouPI QR and webhook amounts synced.
+                $existingPmt = DB::one(
+                    "SELECT * FROM payments
+                      WHERE user_id = ? AND purchase_type = 'package' AND item_id = ? AND gateway = 'youpi'
+                        AND status = 'created' AND (gateway_payment_id IS NULL OR gateway_payment_id = '')
+                        AND created_at >= DATE_SUB(NOW(), INTERVAL 30 MINUTE)
+                      ORDER BY id DESC LIMIT 1",
+                    [Auth::id(), (int)$item['id']]
+                );
+                if ($existingPmt) {
+                    DB::update('payments', [
+                        'amount'          => $amount,
+                        'original_amount' => $originalAmount,
+                        'discount_amount' => $discountAmount,
+                        'coupon_id'       => $coupon ? (int)$coupon['id'] : null,
+                        'coupon_code'     => $coupon ? $coupon['code'] : null,
+                        'notes'           => json_encode($notes),
+                    ], ['id' => $existingPmt['id']]);
+                    $payment = DB::one('SELECT * FROM payments WHERE id = ?', [$existingPmt['id']]);
+                }
+            }
+            if (!$payment) {
+                $paymentId = DB::insert('payments', [
+                    'user_id'          => Auth::id(),
+                    'package_id'       => $kind === 'package' ? (int)$item['id'] : null,
+                    'purchase_type'    => $kind,
+                    'item_id'          => (int)($item['id'] ?? 0),
+                    'gateway'          => 'youpi',
+                    'gateway_order_id' => 'SS_' . Auth::id() . '_' . time(),
+                    'amount'           => $amount,
+                    'original_amount'  => $originalAmount,
+                    'discount_amount'  => $discountAmount,
+                    'coupon_id'        => $coupon ? (int)$coupon['id'] : null,
+                    'coupon_code'      => $coupon ? $coupon['code'] : null,
+                    'currency'         => 'INR',
+                    'status'           => 'created',
+                    'notes'            => json_encode($notes),
+                ]);
+                $payment = DB::one('SELECT * FROM payments WHERE id = ?', [$paymentId]);
+            }
+        }
+
+        view('checkout/youpi', [
+            'pkg'        => [
+                'id'              => (int)($item['id'] ?? 0),
+                'name'            => $label,
+                'price'           => $amount,
+                'original_price'  => $originalAmount,
+                'discount_amount' => $discountAmount,
+                'coupon_code'     => $coupon ? $coupon['code'] : null,
+                'coupon_percent'  => $coupon ? (int)$coupon['discount_percent'] : 0,
+                'currency'        => 'INR',
+                'duration_days'   => (int)($item['duration_days'] ?? 0),
+                'tagline'         => $item['tagline'] ?? ($kind === 'verification' ? 'Independent trust verification' : ''),
+            ],
+            'payment'    => $payment,
+            'portal_url' => setting('youpi_portal_url', 'http://66.116.241.172:7000'),
+            'user'       => Auth::user(),
+            'kind'       => $kind,
+        ], null);
+        return;
+    }
+
+    if ($kind === 'package') {
+        $enabled = setting('razorpay_enabled') === '1';
+        $keyId   = setting('razorpay_key_id');
+        $secret  = setting('razorpay_key_secret');
+        if (!$enabled || !$keyId || !$secret) {
+            flash('error', 'Online payment is currently unavailable. Please use UPI/bank details on /payment-details.');
+            redirect('/payment-details');
+        }
+        view('checkout/razorpay_summary', [
+            'pkg' => [
+                'id'              => (int)$item['id'],
+                'name'            => $label,
+                'price'           => $amount,
+                'original_price'  => $originalAmount,
+                'discount_amount' => $discountAmount,
+                'coupon_code'     => $coupon ? $coupon['code'] : null,
+                'coupon_percent'  => $coupon ? (int)$coupon['discount_percent'] : 0,
+                'currency'        => 'INR',
+                'duration_days'   => (int)($item['duration_days'] ?? 0),
+                'tagline'         => $item['tagline'] ?? '',
+            ],
+            'user' => Auth::user(),
+        ], null);
+        return;
+    }
+
+    launch_razorpay_order($kind, $item, $label, $amount, $originalAmount, $discountAmount, $coupon, $notes);
 }
 
 $r->post('/checkout/verify', function () {
@@ -704,6 +1015,12 @@ function grant_purchase_by_payment(array $pmt, string $paymentId): void {
             'status'     => 'pending_upload',
             'payment_id' => $pmt['id'],
         ], ['id' => $pmt['item_id']]);
+    }
+    if (!empty($pmt['coupon_id'])) {
+        record_coupon_redemption($pmt, false);
+        if (session_status() === PHP_SESSION_ACTIVE && !empty($pmt['package_id'])) {
+            unset($_SESSION['checkout_coupons'][(int)$pmt['package_id']]);
+        }
     }
 }
 

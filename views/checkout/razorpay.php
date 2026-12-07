@@ -21,6 +21,12 @@
     <div class="checkout-card">
         <span class="eyebrow">Secure checkout</span>
         <h1><?= e($pkg['name']) ?></h1>
+        <?php if (!empty($pkg['coupon_code']) && (float)($pkg['discount_amount'] ?? 0) > 0): ?>
+            <div style="font-size: 0.9rem; color: var(--c-ink-soft); margin-top: 0.5rem;">
+                <span style="text-decoration: line-through;">₹<?= number_format((float)$pkg['original_price'], 0) ?></span>
+                · <strong style="color: #1B7A43;">Coupon <?= e($pkg['coupon_code']) ?> (−₹<?= number_format((float)$pkg['discount_amount'], 0) ?>)</strong>
+            </div>
+        <?php endif; ?>
         <div class="amount">₹<?= number_format((float)$pkg['price'], 0) ?></div>
         <p class="pkg-meta"><?= (int)$pkg['duration_days'] ?> days · <?= e($pkg['tagline']) ?></p>
 

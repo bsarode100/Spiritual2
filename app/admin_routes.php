@@ -484,12 +484,15 @@ $r->post('/admin/subscribers/{id}/extend', $admin(function ($a) {
 
 // ---------- REVENUE ----------
 $r->get('/admin/revenue', $admin(function () {
+    ensure_coupons_schema();
     $totals = [
-        'all'          => (float) DB::val("SELECT COALESCE(SUM(amount), 0) FROM payments WHERE status = 'paid'"),
-        'package'      => (float) DB::val("SELECT COALESCE(SUM(amount), 0) FROM payments WHERE status = 'paid' AND purchase_type = 'package'"),
-        'addon'        => (float) DB::val("SELECT COALESCE(SUM(amount), 0) FROM payments WHERE status = 'paid' AND purchase_type = 'addon'"),
-        'verification' => (float) DB::val("SELECT COALESCE(SUM(amount), 0) FROM payments WHERE status = 'paid' AND purchase_type = 'verification'"),
-        'this_month'   => (float) DB::val("SELECT COALESCE(SUM(amount), 0) FROM payments WHERE status = 'paid' AND created_at >= DATE_FORMAT(NOW(), '%Y-%m-01')"),
+        'all'             => (float) DB::val("SELECT COALESCE(SUM(amount), 0) FROM payments WHERE status = 'paid'"),
+        'package'         => (float) DB::val("SELECT COALESCE(SUM(amount), 0) FROM payments WHERE status = 'paid' AND purchase_type = 'package'"),
+        'addon'           => (float) DB::val("SELECT COALESCE(SUM(amount), 0) FROM payments WHERE status = 'paid' AND purchase_type = 'addon'"),
+        'verification'    => (float) DB::val("SELECT COALESCE(SUM(amount), 0) FROM payments WHERE status = 'paid' AND purchase_type = 'verification'"),
+        'this_month'      => (float) DB::val("SELECT COALESCE(SUM(amount), 0) FROM payments WHERE status = 'paid' AND created_at >= DATE_FORMAT(NOW(), '%Y-%m-01')"),
+        'coupon_discount' => (float) DB::val("SELECT COALESCE(SUM(discount_amount), 0) FROM payments WHERE status = 'paid'"),
+        'coupon_orders'   => (int)   DB::val("SELECT COUNT(*) FROM payments WHERE status = 'paid' AND coupon_id IS NOT NULL"),
     ];
     // Revenue by plan.
     $byPlan = DB::all("SELECT pk.id, pk.slug, pk.name, pk.price,
@@ -1233,4 +1236,242 @@ $r->post('/admin/photos/{id}/delete', $admin(function ($a) use ($safeAdminPhotoR
 
     flash('success', 'Photo #' . (int)$photo['id'] . ' permanently deleted.');
     redirect($safeAdminPhotoReturn());
+}));
+
+// ---------- COUPONS ----------
+function admin_coupon_paid_plans(): array {
+    return DB::all('SELECT id, name, price, duration_months FROM packages WHERE is_active = 1 AND price > 0 ORDER BY display_order, id');
+}
+
+function admin_parse_coupon_input(?array $existing = null): array {
+    $code = $existing && !empty($existing['used_count'])
+        ? (string)$existing['code']
+        : normalize_coupon_code($_POST['code'] ?? '');
+    if (!preg_match('/^[A-Z0-9_-]{3,40}$/', $code)) {
+        throw new RuntimeException('Coupon code must be 3–40 characters using letters, numbers, hyphens, or underscores.');
+    }
+
+    $dupQuery = $existing
+        ? DB::val('SELECT id FROM coupons WHERE code = ? AND id != ? LIMIT 1', [$code, (int)$existing['id']])
+        : DB::val('SELECT id FROM coupons WHERE code = ? LIMIT 1', [$code]);
+    if ($dupQuery) {
+        throw new RuntimeException('A coupon with code "' . $code . '" already exists.');
+    }
+
+    $discountPercent = (int)($_POST['discount_percent'] ?? 0);
+    if ($discountPercent < 1 || $discountPercent > 100) {
+        throw new RuntimeException('Discount percentage must be between 1% and 100%.');
+    }
+
+    $rawMaxDisc = trim((string)($_POST['max_discount_amount'] ?? ''));
+    $maxDiscount = null;
+    if ($rawMaxDisc !== '') {
+        $maxDiscount = round((float)$rawMaxDisc, 2);
+        if ($maxDiscount <= 0) {
+            throw new RuntimeException('Max discount cap must be greater than 0, or leave blank.');
+        }
+    }
+
+    $applyAllPlans = ($_POST['plan_scope'] ?? 'all') === 'all' ? 1 : 0;
+    $planIds = [];
+    if ($applyAllPlans === 0) {
+        $rawIds = $_POST['package_ids'] ?? [];
+        if (is_array($rawIds)) {
+            $validIds = array_map(static fn($p) => (int)$p['id'], admin_coupon_paid_plans());
+            foreach ($rawIds as $pid) {
+                $pid = (int)$pid;
+                if ($pid > 0 && in_array($pid, $validIds, true) && !in_array($pid, $planIds, true)) {
+                    $planIds[] = $pid;
+                }
+            }
+        }
+        if (!$planIds) {
+            throw new RuntimeException('Please select at least one applicable membership plan, or choose All Paid Plans.');
+        }
+    }
+
+    $rawMaxUses = trim((string)($_POST['max_uses'] ?? ''));
+    $maxUses = null;
+    if ($rawMaxUses !== '') {
+        $maxUses = (int)$rawMaxUses;
+        if ($maxUses < 1) {
+            throw new RuntimeException('Total usage limit must be at least 1, or leave blank for unlimited.');
+        }
+    }
+
+    $expiryDate = trim((string)($_POST['expiry_date'] ?? ''));
+    $dt = DateTime::createFromFormat('Y-m-d', $expiryDate);
+    if (!$dt || $dt->format('Y-m-d') !== $expiryDate) {
+        throw new RuntimeException('Please choose a valid expiry date.');
+    }
+    $expiresAt = $expiryDate . ' 23:59:59';
+
+    $notes = trim((string)($_POST['notes'] ?? ''));
+    $notes = $notes !== '' ? mb_substr($notes, 0, 255) : null;
+
+    return [
+        'data' => [
+            'code'                => $code,
+            'discount_percent'    => $discountPercent,
+            'max_discount_amount' => $maxDiscount,
+            'apply_all_plans'     => $applyAllPlans,
+            'max_uses'            => $maxUses,
+            'expires_at'          => $expiresAt,
+            'notes'               => $notes,
+        ],
+        'plan_ids' => $planIds,
+    ];
+}
+
+$r->get('/admin/coupons', $admin(function () {
+    ensure_coupons_schema();
+    $coupons = DB::all("SELECT c.*,
+                               (SELECT COUNT(*) FROM coupon_redemptions cr WHERE cr.coupon_id = c.id) AS used_count,
+                               (SELECT COALESCE(SUM(cr.discount_amount), 0) FROM coupon_redemptions cr WHERE cr.coupon_id = c.id) AS total_discount,
+                               (SELECT GROUP_CONCAT(pk.name ORDER BY pk.display_order, pk.id SEPARATOR ', ')
+                                  FROM coupon_packages cp
+                                  JOIN packages pk ON pk.id = cp.package_id
+                                 WHERE cp.coupon_id = c.id) AS plan_names
+                          FROM coupons c
+                         ORDER BY FIELD(c.status, 'active', 'cancelled'), c.expires_at DESC, c.id DESC");
+    $stats = [
+        'active'         => (int)   DB::val("SELECT COUNT(*) FROM coupons WHERE status = 'active' AND expires_at >= NOW()"),
+        'expired'        => (int)   DB::val("SELECT COUNT(*) FROM coupons WHERE status = 'active' AND expires_at < NOW()"),
+        'cancelled'      => (int)   DB::val("SELECT COUNT(*) FROM coupons WHERE status = 'cancelled'"),
+        'redemptions'    => (int)   DB::val("SELECT COUNT(*) FROM coupon_redemptions"),
+        'discount_total' => (float) DB::val("SELECT COALESCE(SUM(discount_amount), 0) FROM coupon_redemptions"),
+    ];
+    $recentRedemptions = DB::all("SELECT cr.*, c.code AS coupon_code, u.name AS user_name, u.email AS user_email, pk.name AS package_name
+                                    FROM coupon_redemptions cr
+                                    JOIN coupons c ON c.id = cr.coupon_id
+                                    JOIN users u ON u.id = cr.user_id
+                               LEFT JOIN packages pk ON pk.id = cr.package_id
+                                   ORDER BY cr.redeemed_at DESC
+                                   LIMIT 20");
+    view('admin/coupons_index', compact('coupons', 'stats', 'recentRedemptions'), 'admin');
+}));
+
+$r->get('/admin/coupons/new', $admin(function () {
+    ensure_coupons_schema();
+    $plans = admin_coupon_paid_plans();
+    view('admin/coupons_form', ['coupon' => null, 'plans' => $plans, 'selectedPlanIds' => []], 'admin');
+}));
+
+$r->post('/admin/coupons', $admin(function () {
+    ensure_coupons_schema();
+    try {
+        $parsed = admin_parse_coupon_input();
+        $pdo = DB::pdo();
+        $pdo->beginTransaction();
+        $data = $parsed['data'] + [
+            'status'     => 'active',
+            'created_by' => Auth::id(),
+        ];
+        $couponId = DB::insert('coupons', $data);
+        foreach ($parsed['plan_ids'] as $pid) {
+            DB::insert('coupon_packages', ['coupon_id' => $couponId, 'package_id' => $pid]);
+        }
+        $pdo->commit();
+        try {
+            DB::insert('audit_log', [
+                'actor_id'    => Auth::id(),
+                'action'      => 'coupon.create',
+                'target_type' => 'coupon',
+                'target_id'   => $couponId,
+                'meta'        => json_encode(['code' => $data['code'], 'discount_percent' => $data['discount_percent']]),
+                'ip'          => $_SERVER['REMOTE_ADDR'] ?? null,
+            ]);
+        } catch (Throwable $e) {}
+        flash('success', 'Coupon "' . $data['code'] . '" created (' . $data['discount_percent'] . '% OFF).');
+        redirect('/admin/coupons');
+    } catch (Throwable $e) {
+        if (DB::pdo()->inTransaction()) DB::pdo()->rollBack();
+        flash('error', $e->getMessage());
+        redirect('/admin/coupons/new');
+    }
+}));
+
+$r->get('/admin/coupons/{id}/edit', $admin(function ($a) {
+    ensure_coupons_schema();
+    $id = (int)$a['id'];
+    $coupon = DB::one('SELECT c.*, (SELECT COUNT(*) FROM coupon_redemptions cr WHERE cr.coupon_id = c.id) AS used_count FROM coupons c WHERE c.id = ?', [$id]);
+    if (!$coupon) {
+        flash('error', 'Coupon not found.');
+        redirect('/admin/coupons');
+    }
+    $plans = admin_coupon_paid_plans();
+    $selectedPlanIds = coupon_package_ids($id);
+    view('admin/coupons_form', compact('coupon', 'plans', 'selectedPlanIds'), 'admin');
+}));
+
+$r->post('/admin/coupons/{id}', $admin(function ($a) {
+    ensure_coupons_schema();
+    $id = (int)$a['id'];
+    $coupon = DB::one('SELECT c.*, (SELECT COUNT(*) FROM coupon_redemptions cr WHERE cr.coupon_id = c.id) AS used_count FROM coupons c WHERE c.id = ?', [$id]);
+    if (!$coupon) {
+        flash('error', 'Coupon not found.');
+        redirect('/admin/coupons');
+    }
+    try {
+        $parsed = admin_parse_coupon_input($coupon);
+        $pdo = DB::pdo();
+        $pdo->beginTransaction();
+        DB::update('coupons', $parsed['data'], ['id' => $id]);
+        DB::q('DELETE FROM coupon_packages WHERE coupon_id = ?', [$id]);
+        foreach ($parsed['plan_ids'] as $pid) {
+            DB::insert('coupon_packages', ['coupon_id' => $id, 'package_id' => $pid]);
+        }
+        $pdo->commit();
+        flash('success', 'Coupon "' . $parsed['data']['code'] . '" updated.');
+        redirect('/admin/coupons');
+    } catch (Throwable $e) {
+        if (DB::pdo()->inTransaction()) DB::pdo()->rollBack();
+        flash('error', $e->getMessage());
+        redirect('/admin/coupons/' . $id . '/edit');
+    }
+}));
+
+$r->post('/admin/coupons/{id}/cancel', $admin(function ($a) {
+    ensure_coupons_schema();
+    $id = (int)$a['id'];
+    $coupon = DB::one('SELECT * FROM coupons WHERE id = ?', [$id]);
+    if (!$coupon) {
+        flash('error', 'Coupon not found.');
+        redirect('/admin/coupons');
+    }
+    DB::update('coupons', [
+        'status'       => 'cancelled',
+        'cancelled_by' => Auth::id(),
+        'cancelled_at' => date('Y-m-d H:i:s'),
+    ], ['id' => $id]);
+    try {
+        DB::insert('audit_log', [
+            'actor_id'    => Auth::id(),
+            'action'      => 'coupon.cancel',
+            'target_type' => 'coupon',
+            'target_id'   => $id,
+            'meta'        => json_encode(['code' => $coupon['code']]),
+            'ip'          => $_SERVER['REMOTE_ADDR'] ?? null,
+        ]);
+    } catch (Throwable $e) {}
+    flash('success', 'Coupon "' . $coupon['code'] . '" has been cancelled.');
+    redirect('/admin/coupons');
+}));
+
+$r->post('/admin/coupons/{id}/delete', $admin(function ($a) {
+    ensure_coupons_schema();
+    $id = (int)$a['id'];
+    $coupon = DB::one('SELECT * FROM coupons WHERE id = ?', [$id]);
+    if (!$coupon) {
+        flash('error', 'Coupon not found.');
+        redirect('/admin/coupons');
+    }
+    $used = (int)DB::val('SELECT COUNT(*) FROM coupon_redemptions WHERE coupon_id = ?', [$id]);
+    if ($used > 0) {
+        flash('error', 'This coupon has already been redeemed by members. Cancel it instead so receipt history stays intact.');
+        redirect('/admin/coupons');
+    }
+    DB::q('DELETE FROM coupons WHERE id = ?', [$id]);
+    flash('success', 'Unused coupon "' . $coupon['code'] . '" deleted.');
+    redirect('/admin/coupons');
 }));

@@ -437,6 +437,12 @@ html, body {
                 <span class="receipt-label">Membership Plan</span>
                 <span class="receipt-val"><?= e($packageName) ?></span>
             </div>
+            <?php if (!empty($payment['coupon_code']) && (float)($payment['discount_amount'] ?? 0) > 0): ?>
+            <div class="receipt-row">
+                <span class="receipt-label">Coupon (<code><?= e($payment['coupon_code']) ?></code>)</span>
+                <span class="receipt-val" style="color:#059669;">−₹<?= number_format((float)$payment['discount_amount'], 2) ?></span>
+            </div>
+            <?php endif; ?>
             <div class="receipt-row">
                 <span class="receipt-label">Amount Paid</span>
                 <span class="receipt-val amount">₹<?= e($amount) ?></span>

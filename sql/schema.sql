@@ -305,6 +305,10 @@ CREATE TABLE `payments` (
   `gateway_payment_id`VARCHAR(120) DEFAULT NULL,
   `gateway_signature` VARCHAR(255) DEFAULT NULL,
   `amount`            DECIMAL(10,2) NOT NULL DEFAULT 0,
+  `original_amount`   DECIMAL(10,2) DEFAULT NULL,
+  `discount_amount`   DECIMAL(10,2) NOT NULL DEFAULT 0,
+  `coupon_id`         BIGINT UNSIGNED DEFAULT NULL,
+  `coupon_code`       VARCHAR(40) DEFAULT NULL,
   `currency`          VARCHAR(8) NOT NULL DEFAULT 'INR',
   `status`            ENUM('created','paid','failed','refunded') NOT NULL DEFAULT 'created',
   `notes`             TEXT,
@@ -314,6 +318,7 @@ CREATE TABLE `payments` (
   PRIMARY KEY (`id`),
   KEY `payments_user_idx` (`user_id`),
   KEY `payments_order_idx` (`gateway_order_id`),
+  KEY `payments_coupon_idx` (`coupon_id`),
   CONSTRAINT `payments_user_fk` FOREIGN KEY (`user_id`)    REFERENCES `users`    (`id`) ON DELETE CASCADE,
   CONSTRAINT `payments_pkg_fk`  FOREIGN KEY (`package_id`) REFERENCES `packages` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -510,6 +515,56 @@ CREATE TABLE `profile_boosts` (
   PRIMARY KEY (`id`),
   KEY `boosts_user_time_idx` (`user_id`,`created_at`),
   CONSTRAINT `boosts_user_fk` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------- COUPONS & REDEMPTIONS ----------
+DROP TABLE IF EXISTS `coupons`;
+CREATE TABLE `coupons` (
+  `id`                  BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `code`                VARCHAR(40) NOT NULL,
+  `discount_percent`    TINYINT UNSIGNED NOT NULL,
+  `max_discount_amount` DECIMAL(10,2) DEFAULT NULL,
+  `apply_all_plans`     TINYINT(1) NOT NULL DEFAULT 1,
+  `max_uses`            INT UNSIGNED DEFAULT NULL,
+  `expires_at`          DATETIME NOT NULL,
+  `status`              ENUM('active','cancelled') NOT NULL DEFAULT 'active',
+  `notes`               VARCHAR(255) DEFAULT NULL,
+  `created_by`          BIGINT UNSIGNED DEFAULT NULL,
+  `cancelled_by`        BIGINT UNSIGNED DEFAULT NULL,
+  `cancelled_at`        DATETIME DEFAULT NULL,
+  `created_at`          DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`          DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `coupons_code_unique` (`code`),
+  KEY `coupons_status_exp_idx` (`status`, `expires_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+DROP TABLE IF EXISTS `coupon_packages`;
+CREATE TABLE `coupon_packages` (
+  `coupon_id`  BIGINT UNSIGNED NOT NULL,
+  `package_id` BIGINT UNSIGNED NOT NULL,
+  PRIMARY KEY (`coupon_id`, `package_id`),
+  CONSTRAINT `coupon_pkg_coupon_fk` FOREIGN KEY (`coupon_id`)  REFERENCES `coupons`  (`id`) ON DELETE CASCADE,
+  CONSTRAINT `coupon_pkg_pkg_fk`    FOREIGN KEY (`package_id`) REFERENCES `packages` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+DROP TABLE IF EXISTS `coupon_redemptions`;
+CREATE TABLE `coupon_redemptions` (
+  `id`              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `coupon_id`       BIGINT UNSIGNED NOT NULL,
+  `user_id`         BIGINT UNSIGNED NOT NULL,
+  `payment_id`      BIGINT UNSIGNED DEFAULT NULL,
+  `package_id`      BIGINT UNSIGNED DEFAULT NULL,
+  `original_amount` DECIMAL(10,2) NOT NULL DEFAULT 0,
+  `discount_amount` DECIMAL(10,2) NOT NULL DEFAULT 0,
+  `final_amount`    DECIMAL(10,2) NOT NULL DEFAULT 0,
+  `redeemed_at`     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `coupon_user_unique` (`coupon_id`, `user_id`),
+  KEY `coupon_redemptions_user_idx` (`user_id`),
+  KEY `coupon_redemptions_payment_idx` (`payment_id`),
+  CONSTRAINT `coupon_redemp_coupon_fk` FOREIGN KEY (`coupon_id`) REFERENCES `coupons` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `coupon_redemp_user_fk`   FOREIGN KEY (`user_id`)   REFERENCES `users`   (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 SET FOREIGN_KEY_CHECKS = 1;

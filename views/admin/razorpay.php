@@ -87,7 +87,7 @@ $appUrl  = rtrim($GLOBALS['CFG']['app']['url'] ?? '', '/');
                 <tr>
                     <td><?= e(date('d M Y H:i', strtotime($p['created_at']))) ?></td>
                     <td><?= e($p['user_name'] ?? '—') ?><br><small style="color: var(--c-muted);"><?= e($p['user_email'] ?? '') ?></small></td>
-                    <td><?= e($p['package_name'] ?? '—') ?></td>
+                    <td><?= e($p['package_name'] ?? '—') ?><?php if (!empty($p['coupon_code'])): ?><br><span class="pill green" style="font-size:0.72rem; margin-top:2px;">🎟️ <?= e($p['coupon_code']) ?> (−₹<?= number_format((float)($p['discount_amount'] ?? 0), 0) ?>)</span><?php endif; ?></td>
                     <td>₹<?= number_format((float)$p['amount'], 2) ?></td>
                     <td>
                         <span class="pill <?= $p['status'] === 'paid' ? 'green' : ($p['status'] === 'failed' ? 'red' : '') ?>"><?= e($p['status']) ?></span>

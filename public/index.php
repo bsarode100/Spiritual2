@@ -38,7 +38,7 @@ DB::init($CFG['db']);
 $reqPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
 $isMediaRequest = str_starts_with($reqPath, '/media/') || str_starts_with($reqPath, '/uploads/');
 
-$schemaVersion = '20261202_analytics1';
+$schemaVersion = '20261207_coupons1';
 $schemaMarker  = rtrim(sys_get_temp_dir(), '/\\') . '/ss_schema_' . md5(__DIR__ . '|' . $schemaVersion . '|' . ($CFG['db']['host'] ?? '') . '|' . ($CFG['db']['database'] ?? ''));
 $needsMigrations = !$isMediaRequest && !@is_file($schemaMarker);
 
@@ -703,6 +703,7 @@ try {
 
     clear_settings_cache();
     clear_packages_cache();
+    ensure_coupons_schema();
     @file_put_contents($schemaMarker, $schemaVersion);
 } catch (Throwable $e) { /* harmless on first install */ }
 }

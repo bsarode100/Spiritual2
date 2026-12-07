@@ -123,7 +123,7 @@ $statusPill = fn(string $s) => match ($s) {
                     <?php foreach ($payments as $p): ?>
                         <tr>
                             <td><?= e(date('M j, Y', strtotime($p['created_at']))) ?></td>
-                            <td><?= e($p['item_name']) ?></td>
+                            <td><?= e($p['item_name']) ?><?php if (!empty($p['coupon_code'])): ?><br><span style="color:#1B7A43; font-size:.76rem; font-weight:600;">🎟️ <?= e($p['coupon_code']) ?><?= (float)($p['discount_amount'] ?? 0) > 0 ? ' (−₹' . number_format((float)$p['discount_amount'], 0) . ')' : '' ?></span><?php endif; ?></td>
                             <td><span class="pill"><?= e(ucfirst($p['purchase_type'] ?? 'package')) ?></span></td>
                             <td>Rs <?= number_format((float)$p['amount'], 0) ?></td>
                             <td>

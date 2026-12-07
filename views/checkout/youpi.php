@@ -1,4 +1,4 @@
-<?php /** @var array $pkg @var array $payment @var string $portal_url @var array $user @var string $kind */
+<?php /** @var array $pkg @var ?array $payment @var string $portal_url @var array $user @var string $kind */
 $rawUpi = trim((string)(setting('payment_upi_id') ?: setting('youpi_vpa') ?: ''));
 
 // Automatically extract parameters if full URI or query string was entered
@@ -34,8 +34,15 @@ if (empty($cleanPayee)) {
 
 $isConfigured = !empty($upiId) && str_contains($upiId, '@') && $upiId !== 'spiritualmatrimony@upi';
 
-$amount = number_format((float)$pkg['price'], 2, '.', '');
-$orderRef = $payment['gateway_order_id'] ?? ('SS' . $payment['id']);
+$finalPrice    = max(0.0, (float)($pkg['price'] ?? 0));
+$originalPrice = (float)($pkg['original_price'] ?? $finalPrice);
+$discountAmt   = (float)($pkg['discount_amount'] ?? 0);
+$couponCode    = $pkg['coupon_code'] ?? null;
+$couponPct     = (int)($pkg['coupon_percent'] ?? 0);
+$isFreeCoupon  = ($kind === 'package' && $finalPrice <= 0 && !empty($couponCode));
+
+$amount   = number_format($finalPrice, 2, '.', '');
+$orderRef = $payment['gateway_order_id'] ?? (!empty($payment['id']) ? ('SS' . $payment['id']) : ('CPN_' . ($pkg['id'] ?? '0')));
 
 $encodedPayee = rawurlencode($cleanPayee);
 $uploadedQrUrl = trim((string)setting('payment_upi_qr_url', ''));
@@ -50,6 +57,9 @@ $fallbackQrUrl  = "https://api.qrserver.com/v1/create-qr-code/?size=260x260&marg
 
 $displayQrUrl   = $generatedQrUrl;
 $alreadySubmittedUtr = !empty($payment['gateway_payment_id']) ? $payment['gateway_payment_id'] : '';
+$flashSuccess = flash('success');
+$flashError   = flash('error');
+$flashInfo    = flash('info');
 ?>
 <!doctype html>
 <html lang="en">
@@ -57,7 +67,7 @@ $alreadySubmittedUtr = !empty($payment['gateway_payment_id']) ? $payment['gatewa
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=5.0, interactive-widget=resizes-content">
 <meta name="theme-color" content="#FAF7F2">
-<title>Pay ₹<?= e(number_format((float)$pkg['price'], 0)) ?> — <?= e($cleanPayee) ?></title>
+<title><?= $isFreeCoupon ? 'Activate Free — ' . e($pkg['name']) : 'Pay ₹' . e(number_format($finalPrice, 0)) . ' — ' . e($cleanPayee) ?></title>
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body {
@@ -326,6 +336,128 @@ html, body {
     text-align: center;
 }
 .bottom-cancel a { color: #64748b; text-decoration: none; }
+
+/* Alerts & Coupon Box */
+.flash-banner {
+    border-radius: 10px;
+    padding: 0.7rem 0.85rem;
+    font-size: 0.83rem;
+    font-weight: 600;
+    text-align: left;
+    margin-bottom: 0.85rem;
+    line-height: 1.4;
+}
+.flash-banner.success { background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; }
+.flash-banner.error   { background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; }
+.flash-banner.info    { background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af; }
+
+.price-breakdown {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    margin-bottom: 0.45rem;
+    padding-bottom: 0.45rem;
+    border-bottom: 1px dashed #cbd5e1;
+    font-size: 0.82rem;
+    color: #475569;
+}
+.price-breakdown-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+.price-strike { text-decoration: line-through; color: #94a3b8; }
+.price-discount { color: #059669; font-weight: 700; }
+
+.coupon-box {
+    background: #ffffff;
+    border: 1px dashed #cbd5e1;
+    border-radius: 12px;
+    padding: 0.75rem;
+    margin: 0.75rem 0 0.95rem;
+    text-align: left;
+}
+.coupon-label {
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: #475569;
+    margin-bottom: 0.45rem;
+    display: block;
+}
+.coupon-form-row {
+    display: flex;
+    gap: 0.5rem;
+}
+.coupon-input {
+    flex: 1;
+    min-width: 0;
+    padding: 0.6rem 0.75rem;
+    border: 1.5px solid #cbd5e1;
+    border-radius: 9px;
+    font-size: 16px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    outline: none;
+}
+.coupon-input:focus {
+    border-color: #8B1E3F;
+    box-shadow: 0 0 0 3px rgba(139, 30, 63, 0.12);
+}
+.coupon-apply-btn {
+    padding: 0.6rem 1rem;
+    border-radius: 9px;
+    border: none;
+    background: #1e293b;
+    color: #ffffff;
+    font-size: 0.86rem;
+    font-weight: 700;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+.coupon-applied-pill {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    background: #ecfdf5;
+    border: 1px solid #a7f3d0;
+    color: #065f46;
+    border-radius: 10px;
+    padding: 0.55rem 0.75rem;
+    font-size: 0.84rem;
+    font-weight: 600;
+}
+.coupon-remove-btn {
+    background: none;
+    border: none;
+    color: #991b1b;
+    font-size: 0.8rem;
+    font-weight: 700;
+    cursor: pointer;
+    text-decoration: underline;
+    padding: 0.2rem 0.35rem;
+}
+.free-activate-card {
+    background: linear-gradient(135deg, #ecfdf5 0%, #f0fdf4 100%);
+    border: 1.5px solid #86efac;
+    border-radius: 14px;
+    padding: 1.25rem 1rem;
+    margin-top: 0.75rem;
+    text-align: center;
+}
+.free-activate-btn {
+    width: 100%;
+    padding: 0.9rem 1rem;
+    background: linear-gradient(135deg, #059669 0%, #047857 100%);
+    color: #ffffff;
+    border: none;
+    border-radius: 12px;
+    font-size: 1rem;
+    font-weight: 800;
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(5, 150, 105, 0.28);
+}
 </style>
 </head>
 <body>
@@ -342,10 +474,26 @@ html, body {
 
 <main class="checkout-container">
     <div class="checkout-card">
+        <?php if ($flashSuccess): ?><div class="flash-banner success"><?= e($flashSuccess) ?></div><?php endif; ?>
+        <?php if ($flashError): ?><div class="flash-banner error"><?= e($flashError) ?></div><?php endif; ?>
+        <?php if ($flashInfo): ?><div class="flash-banner info"><?= e($flashInfo) ?></div><?php endif; ?>
+
         <h1 class="plan-title"><?= e($pkg['name']) ?></h1>
         
         <div class="amount-container">
-            <div class="amount-val">₹<?= e(number_format((float)$pkg['price'], 0)) ?></div>
+            <?php if (!empty($couponCode) && $discountAmt > 0): ?>
+                <div class="price-breakdown">
+                    <div class="price-breakdown-row">
+                        <span>Plan Price</span>
+                        <span class="price-strike">₹<?= e(number_format($originalPrice, 0)) ?></span>
+                    </div>
+                    <div class="price-breakdown-row">
+                        <span>Coupon (<code><?= e($couponCode) ?></code> · <?= $couponPct ?>% OFF)</span>
+                        <span class="price-discount">−₹<?= e(number_format($discountAmt, 0)) ?></span>
+                    </div>
+                </div>
+            <?php endif; ?>
+            <div class="amount-val">₹<?= e(number_format($finalPrice, 0)) ?></div>
             <div class="amount-sub">
                 <?php if (!empty($pkg['duration_days'])): ?>
                     Active for <?= (int)$pkg['duration_days'] ?> days · Instant Activation
@@ -354,6 +502,49 @@ html, body {
                 <?php endif; ?>
             </div>
         </div>
+
+        <?php if ($kind === 'package' && empty($alreadySubmittedUtr)): ?>
+            <div class="coupon-box">
+                <?php if (!empty($couponCode)): ?>
+                    <div class="coupon-applied-pill">
+                        <span>🎟️ <strong><?= e($couponCode) ?></strong> applied (−₹<?= e(number_format($discountAmt, 0)) ?>)</span>
+                        <form method="post" action="/checkout/coupon" style="margin:0;">
+                            <?= csrf_field() ?>
+                            <input type="hidden" name="package_id" value="<?= (int)($pkg['id'] ?? 0) ?>">
+                            <input type="hidden" name="action" value="remove">
+                            <button type="submit" class="coupon-remove-btn">Remove</button>
+                        </form>
+                    </div>
+                <?php else: ?>
+                    <label for="couponCodeInput" class="coupon-label">Have a promo coupon code?</label>
+                    <form method="post" action="/checkout/coupon" class="coupon-form-row">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="package_id" value="<?= (int)($pkg['id'] ?? 0) ?>">
+                        <input type="hidden" name="action" value="apply">
+                        <input type="text" id="couponCodeInput" name="coupon_code" class="coupon-input" placeholder="Enter coupon code" maxlength="40" autocomplete="off" autocapitalize="characters" required>
+                        <button type="submit" class="coupon-apply-btn">Apply</button>
+                    </form>
+                <?php endif; ?>
+            </div>
+        <?php endif; ?>
+
+        <?php if ($isFreeCoupon): ?>
+            <div class="free-activate-card">
+                <div style="font-size: 2rem; margin-bottom: 0.4rem;">🎉</div>
+                <strong style="display:block; color:#065f46; font-size:1.05rem; margin-bottom:0.35rem;">
+                    100% Discount Applied — Payable ₹0
+                </strong>
+                <p style="font-size:0.84rem; color:#047857; margin-bottom:1rem; line-height:1.45;">
+                    No UPI payment or UTR is required. Click below to activate your <strong><?= e($pkg['name']) ?></strong> membership immediately.
+                </p>
+                <form method="post" action="/checkout/redeem-free">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="package_id" value="<?= (int)($pkg['id'] ?? 0) ?>">
+                    <input type="hidden" name="coupon_code" value="<?= e($couponCode) ?>">
+                    <button type="submit" class="free-activate-btn">Activate Membership Now (Free) →</button>
+                </form>
+            </div>
+        <?php else: ?>
 
         <?php if (!$isConfigured): ?>
             <div class="warning-box">
@@ -383,7 +574,7 @@ html, body {
         <div class="qr-wrapper" id="qrWrapper">
             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.75rem;">
                 <span style="font-size: 0.85rem; font-weight: 700; color: #0f172a; text-transform: uppercase; letter-spacing: 0.03em;">
-                    ⚡ Step 1: Scan &amp; Pay ₹<?= e(number_format((float)$pkg['price'], 0)) ?>
+                    ⚡ Step 1: Scan &amp; Pay ₹<?= e(number_format($finalPrice, 0)) ?>
                 </span>
                 <span style="font-size: 0.72rem; font-weight: 700; color: #047857; background: #ecfdf5; border: 1px solid #a7f3d0; padding: 0.2rem 0.55rem; border-radius: 9999px;">
                     ✓ 100% Accepted
@@ -395,7 +586,7 @@ html, body {
                  alt="UPI QR Code" id="qrImage">
             
             <p style="font-size:0.95rem; font-weight:800; color:#0f172a; margin-top:0.65rem;">
-                Pay ₹<?= e(number_format((float)$pkg['price'], 0)) ?> to <?= e($cleanPayee) ?>
+                Pay ₹<?= e(number_format($finalPrice, 0)) ?> to <?= e($cleanPayee) ?>
             </p>
             <p style="font-size:0.75rem; color:#64748b; margin-top:0.2rem;">
                 UPI ID: <code><?= e($upiId) ?></code>
@@ -403,7 +594,7 @@ html, body {
 
             <!-- Save / Download QR for Single Phone Mobile Users -->
             <div style="margin-top: 0.85rem; display: flex; flex-direction: column; align-items: center; gap: 0.5rem;">
-                <a href="<?= e($displayQrUrl) ?>" download="SpiritualShaadi-QR-<?= e(number_format((float)$pkg['price'], 0)) ?>.png" target="_blank" class="btn-save-qr">
+                <a href="<?= e($displayQrUrl) ?>" download="SpiritualShaadi-QR-<?= e(number_format($finalPrice, 0)) ?>.png" target="_blank" class="btn-save-qr">
                     <span>📥</span> Save QR Image to Gallery
                 </a>
             </div>
@@ -415,7 +606,7 @@ html, body {
                     <li>Tap <strong>Save QR Image</strong> above (or take a screenshot).</li>
                     <li>Open <strong>PhonePe, Google Pay, or Paytm</strong>.</li>
                     <li>Tap <strong>Scan 📷</strong>, then tap the <strong>Gallery 🖼️</strong> icon to select this QR code.</li>
-                    <li>The amount <strong>₹<?= e(number_format((float)$pkg['price'], 0)) ?></strong> is auto-filled. Enter your UPI PIN to pay!</li>
+                    <li>The amount <strong>₹<?= e(number_format($finalPrice, 0)) ?></strong> is auto-filled. Enter your UPI PIN to pay!</li>
                 </ol>
             </div>
 
@@ -461,6 +652,7 @@ html, body {
             <span class="pulse-dot"></span>
             <span id="statusText">Waiting for payment confirmation…</span>
         </div>
+        <?php endif; ?>
     </div>
 
     <div class="bottom-cancel">
@@ -469,7 +661,7 @@ html, body {
 </main>
 
 <script>
-const paymentId = <?= json_encode((int)$payment['id']) ?>;
+const paymentId = <?= json_encode((int)($payment['id'] ?? 0)) ?>;
 const successUrl = '/checkout/success?p=' + encodeURIComponent(paymentId);
 
 let pollTimer = null;
@@ -494,6 +686,7 @@ function copyUpi() {
 
 // Poll backend for real-time payment confirmation
 function checkStatus() {
+    if (!paymentId) return;
     fetch('/checkout/status/' + paymentId)
         .then(r => r.json())
         .then(data => {
@@ -513,7 +706,9 @@ function checkStatus() {
         .catch(() => {});
 }
 
-pollTimer = setInterval(checkStatus, 2500);
+if (paymentId > 0) {
+    pollTimer = setInterval(checkStatus, 2500);
+}
 
 let showingOfficial = false;
 const officialQrUrl = <?= json_encode($uploadedQrUrl) ?>;
@@ -529,7 +724,7 @@ function toggleQrType() {
         showingOfficial = false;
     } else {
         img.src = officialQrUrl;
-        link.textContent = 'Switch back to auto-fill ₹<?= e(number_format((float)$pkg['price'], 0)) ?> QR';
+        link.textContent = 'Switch back to auto-fill ₹<?= e(number_format($finalPrice, 0)) ?> QR';
         showingOfficial = true;
     }
 }

@@ -22,9 +22,19 @@
                 <div style="font-size: 0.78rem; font-weight: 700; color: #8B1E3F; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.65rem; border-bottom: 1px solid #F1F5F9; padding-bottom: 0.4rem;">
                     Official Receipt Details
                 </div>
+                <?php if (!empty($pmt['coupon_code']) && (float)($pmt['discount_amount'] ?? 0) > 0): ?>
+                <div style="display: flex; justify-content: space-between; padding: 0.35rem 0; font-size: 0.88rem;">
+                    <span style="color: #64748B;">Original Price:</span>
+                    <span style="color: #64748B; text-decoration: line-through;">₹<?= number_format((float)($pmt['original_amount'] ?? ($pmt['amount'] + $pmt['discount_amount'])), 2) ?></span>
+                </div>
+                <div style="display: flex; justify-content: space-between; padding: 0.35rem 0; font-size: 0.88rem;">
+                    <span style="color: #64748B;">Coupon (<code><?= e($pmt['coupon_code']) ?></code>):</span>
+                    <strong style="color: #059669;">−₹<?= number_format((float)$pmt['discount_amount'], 2) ?></strong>
+                </div>
+                <?php endif; ?>
                 <div style="display: flex; justify-content: space-between; padding: 0.35rem 0; font-size: 0.88rem;">
                     <span style="color: #64748B;">Amount Paid:</span>
-                    <strong style="color: #047857; font-size: 0.95rem;">₹<?= number_format((float)$pmt['amount'], 2) ?></strong>
+                    <strong style="color: #047857; font-size: 0.95rem;">₹<?= number_format((float)$pmt['amount'], 2) ?><?= (float)$pmt['amount'] <= 0 ? ' (Free with Coupon)' : '' ?></strong>
                 </div>
                 <div style="display: flex; justify-content: space-between; padding: 0.35rem 0; font-size: 0.88rem;">
                     <span style="color: #64748B;">Transaction Ref:</span>
