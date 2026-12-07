@@ -4759,7 +4759,9 @@ body.is-native-app .mobile-bottom-nav {
 body.is-native-app:not(.is-chat-page) {
     padding-bottom: 56px !important;
 }
-body.is-native-app .ss-app-banner {
+body.is-native-app .ss-app-banner,
+body.is-native-app .footer-app-cta,
+body.is-native-app .mobile-nav-app-link {
     display: none !important;
 }
 
@@ -7183,7 +7185,6 @@ h2 em[style*="var(--c-saffron)"],
    Mobile App Chrome & Standalone PWA Shell
    ===================================================================== */
 @media (max-width: 768px) {
-    .ss-app-banner,
     .app-desktop-only,
     .mobile-nav-item.app-desktop-only {
         display: none !important;

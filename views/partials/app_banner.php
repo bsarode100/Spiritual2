@@ -227,7 +227,10 @@ $playStoreUrl = 'https://play.google.com/store/apps/details?id=com.spiritualshaa
         }
 
         // 2. Check 7-day dismissal cooldown
-        var dismissedTime = localStorage.getItem('ss_play_banner_dismissed');
+        var dismissedTime = null;
+        try {
+            dismissedTime = localStorage.getItem('ss_play_banner_dismissed');
+        } catch(err) {}
         if (dismissedTime) {
             var diffDays = (Date.now() - parseInt(dismissedTime, 10)) / (1000 * 60 * 60 * 24);
             if (diffDays < 7) {

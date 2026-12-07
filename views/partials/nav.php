@@ -53,7 +53,7 @@
                 <li class="mobile-nav-item"><a href="/blog" class="<?= nav_active('/blog') ?>"><span class="nav-icon">📖</span> Spiritual Wisdom</a></li>
                 <li class="mobile-nav-item"><a href="/contact" class="<?= nav_active('/contact') ?>"><span class="nav-icon">📞</span> Contact Support</a></li>
                 <?php if (!is_native_app()): ?>
-                    <li class="mobile-nav-item"><a href="https://play.google.com/store/apps/details?id=com.spiritualshaadi&pcampaignid=web_share" target="_blank" rel="noopener"><span class="nav-icon">📲</span> Get Android App <span class="nav-sub-badge" style="background:#01875F; color:#FFF;">Play Store</span></a></li>
+                    <li class="mobile-nav-item mobile-nav-app-link"><a href="https://play.google.com/store/apps/details?id=com.spiritualshaadi&pcampaignid=web_share" target="_blank" rel="noopener"><span class="nav-icon">📲</span> Get Android App <span class="nav-sub-badge" style="background:#01875F; color:#FFF;">Play Store</span></a></li>
                 <?php endif; ?>
                 <li class="mobile-nav-divider"></li>
                 <li class="mobile-nav-item"><a href="/logout" class="mobile-signout-link"><span class="nav-icon">🚪</span> Sign Out</a></li>
