@@ -117,12 +117,26 @@ $currentPlanSlug = $me['plan']['slug'] ?? null;
                     <?php endif; ?>
                 </div>
 
-                <ul class="pkg-features-modern">
-                    <?php foreach (explode("\n", (string)($p['features'] ?? '')) as $f):
-                        $f = trim($f); if (!$f) continue; ?>
-                        <li><?= e($f) ?></li>
-                    <?php endforeach; ?>
-                </ul>
+                <?php
+                $features = array_values(array_filter(array_map('trim', explode("\n", (string)($p['features'] ?? ''))), 'strlen'));
+                ?>
+                <div class="pkg-features-group">
+                    <ul class="pkg-features-modern">
+                        <?php foreach (array_slice($features, 0, 4) as $f): ?>
+                            <li><?= e($f) ?></li>
+                        <?php endforeach; ?>
+                    </ul>
+                    <?php if (count($features) > 4): ?>
+                        <details class="pkg-more-features">
+                            <summary>All benefits (<?= count($features) ?>)</summary>
+                            <ul class="pkg-features-modern">
+                                <?php foreach (array_slice($features, 4) as $f): ?>
+                                    <li><?= e($f) ?></li>
+                                <?php endforeach; ?>
+                            </ul>
+                        </details>
+                    <?php endif; ?>
+                </div>
 
                 <div class="pkg-cta-modern">
                     <?php if ($isCurrent): ?>
@@ -151,7 +165,8 @@ $currentPlanSlug = $me['plan']['slug'] ?? null;
         <span class="eyebrow">Features</span>
         <h2>Compare all plans</h2>
     </div>
-    <div class="pkg-cmp-wrap">
+    <p class="pkg-cmp-hint">Scroll sideways to compare all plans.</p>
+    <div class="pkg-cmp-wrap" role="region" aria-label="Compare membership plans" tabindex="0">
     <table class="pkg-cmp">
         <thead>
             <tr>

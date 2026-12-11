@@ -1765,7 +1765,7 @@ select.glass-control {
 }
 @media (max-width: 600px) {
     .profiles-grid { grid-template-columns: 1fr; gap: 1.25rem; }
-    .profile-photo { aspect-ratio: 4 / 4.4; }
+    .profile-photo { aspect-ratio: 4 / 3.2; }
     .photo-name { font-size: 1.25rem; }
 }
 
@@ -1936,11 +1936,27 @@ select.glass-control {
     font-size: 0.82rem;
 }
 
-.pkg-features-modern {
+.pkg-features-group {
     flex: 1;
+    margin-bottom: 1.5rem;
+}
+.pkg-features-modern {
     list-style: none;
     padding: 0;
-    margin: 0 0 1.5rem;
+    margin: 0;
+}
+.pkg-more-features summary {
+    width: fit-content;
+    padding: 0.55rem 0;
+    color: var(--c-maroon);
+    font-size: 0.88rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+.pkg-more-features summary:focus-visible,
+.pkg-cmp-wrap:focus-visible {
+    outline: 3px solid var(--c-maroon);
+    outline-offset: 3px;
 }
 .pkg-features-modern li {
     position: relative;
@@ -3456,6 +3472,15 @@ select.glass-control {
     color: var(--c-ink-soft);
 }
 
+.pkg-cmp-hint {
+    display: none;
+    color: var(--c-ink-soft);
+    font-size: 0.9rem;
+    margin: 0 0 0.6rem;
+}
+@media (max-width: 780px) {
+    .pkg-cmp-hint { display: block; }
+}
 .pkg-cmp-wrap {
     overflow-x: auto;
     border: 1px solid var(--glass-border);

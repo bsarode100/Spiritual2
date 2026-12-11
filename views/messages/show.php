@@ -89,7 +89,7 @@
 
             <form method="post" action="/messages/<?= (int)$other['id'] ?>" class="msg-pane-form" id="chatForm">
                 <?= csrf_field() ?>
-                <input type="text" name="body" placeholder="Write a sacred message..." required autocomplete="off" maxlength="2000" class="chat-input" autofocus>
+                <input type="text" name="body" placeholder="Write a message..." required autocomplete="off" maxlength="2000" class="chat-input" autofocus>
                 <button type="submit" class="chat-send-btn" aria-label="Send message">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
                 </button>
